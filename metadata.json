@@ -1,0 +1,6 @@
+{
+  "name": "EchoGlass",
+  "description": "A Liquid Glass music streaming web app powered by YouTube playback, curated regional hits, playlists, and deep visual customization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

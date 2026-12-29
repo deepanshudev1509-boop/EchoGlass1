@@ -1,0 +1,68 @@
+import { CATEGORY_COVERS } from '../config';
+import type { MoodPlaylist } from '../types';
+
+export const MOOD_PLAYLISTS: MoodPlaylist[] = [
+  {
+    key: 'sad',
+    title: 'Sad',
+    subtitle: 'Quiet ballads for late-night reflection',
+    gradient: 'linear-gradient(135deg, rgba(59,130,246,0.45), rgba(15,23,42,0.8))',
+    accent: '#60a5fa',
+    cover: CATEGORY_COVERS.english,
+    songIds: ['Umqb9KENgmk', 'sK7riqg2mr4', 'G0Hx6uN2AJE', 'VPRjCeoBqrI', 'gvyUuxdRdR4'],
+  },
+  {
+    key: 'party',
+    title: 'Party',
+    subtitle: 'High-voltage anthems for the floor',
+    gradient: 'linear-gradient(135deg, rgba(244,63,94,0.48), rgba(131,24,67,0.75))',
+    accent: '#fb7185',
+    cover: CATEGORY_COVERS.trending,
+    songIds: ['W8a4sUabCUo', 'k4yXQkG2s1E', 'w5VF_r5X9mU', 'eVli-tstM5E', 'Jkj36B1C8aY', '6d5SS0gS5bU'],
+  },
+  {
+    key: 'workout',
+    title: 'Workout',
+    subtitle: 'Heavy drops and relentless momentum',
+    gradient: 'linear-gradient(135deg, rgba(249,115,22,0.5), rgba(124,45,18,0.8))',
+    accent: '#fb923c',
+    cover: CATEGORY_COVERS.haryanvi,
+    songIds: ['4tywp83zkmk', '6d5SS0gS5bU', 'G0Hx6uN2AJE', 'zWEOx7TSM6I', 'C6jF8Q2b0mY', 'dT2owtxkU8k'],
+  },
+  {
+    key: 'chill',
+    title: 'Chill',
+    subtitle: 'Easy rhythms and airy melodies',
+    gradient: 'linear-gradient(135deg, rgba(45,212,191,0.45), rgba(15,23,42,0.8))',
+    accent: '#2dd4bf',
+    cover: CATEGORY_COVERS.punjabi,
+    songIds: ['jWQx2f-CErU', 'cl0a3i2wFcc', 'H5v3kku4y6Q', 'fHI8X4OXluQ', 'hHuG7FIKgtc', 'RLzC55ai0eo'],
+  },
+  {
+    key: 'romantic',
+    title: 'Romantic',
+    subtitle: 'Warm vocals and timeless love songs',
+    gradient: 'linear-gradient(135deg, rgba(236,72,153,0.46), rgba(88,28,135,0.75))',
+    accent: '#f472b6',
+    cover: CATEGORY_COVERS.bollywood,
+    songIds: ['BddP6PYo2gs', 'Umqb9KENgmk', '0WtRNGubWGA', 'sK7riqg2mr4', 'gvyUuxdRdR4', 'VPRjCeoBqrI'],
+  },
+  {
+    key: 'focus',
+    title: 'Focus',
+    subtitle: 'Steady grooves to lock into flow',
+    gradient: 'linear-gradient(135deg, rgba(56,189,248,0.42), rgba(15,23,42,0.82))',
+    accent: '#38bdf8',
+    cover: CATEGORY_COVERS.english,
+    songIds: ['4NRXx6U8ABQ', 'H5v3kku4y6Q', 'kPa7bsKwL-c', 'JGwWNGJdvx8', 'cl0a3i2wFcc'],
+  },
+  {
+    key: 'drive',
+    title: 'Drive',
+    subtitle: 'Open-road bass and midnight cruisers',
+    gradient: 'linear-gradient(135deg, rgba(251,191,36,0.44), rgba(15,23,42,0.82))',
+    accent: '#fbbf24',
+    cover: CATEGORY_COVERS.haryanvi,
+    songIds: ['4NRXx6U8ABQ', 'dT2owtxkU8k', '9iIX4PBplAY', 'vK2xM9gN3Ls', '4tywp83zkmk', 'H3wL4b1z4rM'],
+  },
+];
