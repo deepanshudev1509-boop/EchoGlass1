@@ -1,0 +1,180 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { getLocalSongBlob } from '../services/localSongs';
+import type { Song } from '../types';
+
+interface UseLocalAudioPlayerOptions {
+  currentSong: Song | null;
+  onEnded: () => void;
+}
+
+export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlayerOptions) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const objectUrlRef = useRef<string | null>(null);
+  const loadedSongIdRef = useRef<string | null>(null);
+  const onEndedRef = useRef(onEnded);
+  onEndedRef.current = onEnded;
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolumeState] = useState(100);
+  const [isMuted, setIsMuted] = useState(false);
+
+  // Initialize one persistent HTML5 Audio element for offline MP3 playback
+  useEffect(() => {
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.volume = 1;
+    audioRef.current = audio;
+
+    const handleTime = () => setCurrentTime(audio.currentTime || 0);
+    const handleMeta = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setDuration(audio.duration);
+      }
+    };
+    const handlePlay = () => setIsPlaying(true);
+    const handlePause = () => setIsPlaying(false);
+    const handleEnded = () => {
+      setIsPlaying(false);
+      onEndedRef.current();
+    };
+
+    audio.addEventListener('timeupdate', handleTime);
+    audio.addEventListener('loadedmetadata', handleMeta);
+    audio.addEventListener('play', handlePlay);
+    audio.addEventListener('pause', handlePause);
+    audio.addEventListener('ended', handleEnded);
+
+    return () => {
+      audio.pause();
+      audio.removeEventListener('timeupdate', handleTime);
+      audio.removeEventListener('loadedmetadata', handleMeta);
+      audio.removeEventListener('play', handlePlay);
+      audio.removeEventListener('pause', handlePause);
+      audio.removeEventListener('ended', handleEnded);
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+      audioRef.current = null;
+    };
+  }, []);
+
+  // Load and play selected offline MP3 from IndexedDB
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    if (!currentSong || !currentSong.isLocal) {
+      audio.pause();
+      setIsPlaying(false);
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+      loadedSongIdRef.current = null;
+      return;
+    }
+
+    if (loadedSongIdRef.current === currentSong.id) {
+      return;
+    }
+
+    let cancelled = false;
+    setCurrentTime(0);
+    setDuration(currentSong.duration || 0);
+
+    getLocalSongBlob(currentSong.id).then((payload) => {
+      if (cancelled || !payload || !audioRef.current) return;
+
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+      }
+      const url = URL.createObjectURL(payload.blob);
+      objectUrlRef.current = url;
+      loadedSongIdRef.current = currentSong.id;
+
+      const el = audioRef.current;
+      el.src = url;
+      el.currentTime = 0;
+      el.play().catch(() => {
+        setIsPlaying(false);
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentSong?.id, currentSong?.isLocal]);
+
+  const play = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio || !loadedSongIdRef.current) return;
+    audio.play().catch(() => {
+      setIsPlaying(false);
+    });
+  }, []);
+
+  const pause = useCallback(() => {
+    audioRef.current?.pause();
+  }, []);
+
+  const togglePlay = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio || !loadedSongIdRef.current) return;
+    if (audio.paused) {
+      audio.play().catch(() => setIsPlaying(false));
+    } else {
+      audio.pause();
+    }
+  }, []);
+
+  const seekTo = useCallback((seconds: number) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const max = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : seconds;
+    const safe = Math.max(0, Math.min(seconds, max));
+    audio.currentTime = safe;
+    setCurrentTime(safe);
+  }, []);
+
+  const setVolume = useCallback((nextVolume: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(nextVolume)));
+    setVolumeState(clamped);
+    const shouldMute = clamped === 0;
+    setIsMuted(shouldMute);
+    if (audioRef.current) {
+      audioRef.current.volume = clamped / 100;
+      audioRef.current.muted = shouldMute;
+    }
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    setIsMuted((prev) => {
+      const next = !prev;
+      if (audioRef.current) {
+        audioRef.current.muted = next;
+        if (!next && audioRef.current.volume === 0) {
+          audioRef.current.volume = 1;
+          setVolumeState(100);
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  return {
+    isPlaying,
+    currentTime,
+    duration,
+    volume,
+    isMuted,
+    play,
+    pause,
+    togglePlay,
+    seekTo,
+    setVolume,
+    toggleMute,
+  };
+}

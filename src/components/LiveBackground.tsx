@@ -1,14 +1,16 @@
 import { useEffect, useRef } from 'react';
 import { DEFAULT_WALLPAPER } from '../config';
-import { getThemePreset } from '../data/themes';
-import type { AppSettings, Song } from '../types';
+import { getSeasonalTheme, getThemePreset } from '../data/themes';
+import type { AppSettings, BackgroundMode, Song } from '../types';
 
 interface LiveBackgroundProps {
   settings: AppSettings;
   currentSong: Song | null;
 }
 
-function ParticleCanvas({ mode }: { mode: 'stars' | 'snow' | 'bubbles' }) {
+type ParticleKind = 'stars' | 'snow' | 'bubbles' | 'rain' | 'confetti' | 'diyas' | 'hearts';
+
+function ParticleCanvas({ mode }: { mode: ParticleKind }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -29,38 +31,61 @@ function ParticleCanvas({ mode }: { mode: 'stars' | 'snow' | 'bubbles' }) {
     resize();
     window.addEventListener('resize', resize);
 
-    const count = mode === 'stars' ? 75 : mode === 'snow' ? 52 : 28;
-    const particles = Array.from({ length: count }).map(() => ({
+    const confettiColors = ['#ec4899', '#22d3ee', '#fbbf24', '#a855f7', '#4ade80'];
+    const count =
+      mode === 'stars' ? 75 : mode === 'rain' ? 68 : mode === 'snow' ? 52 : mode === 'confetti' ? 42 : 24;
+
+    const particles = Array.from({ length: count }).map((_, i) => ({
       x: Math.random() * canvas.width,
       y: Math.random() * canvas.height,
       r:
         mode === 'stars'
           ? 0.8 + Math.random() * 1.8
           : mode === 'snow'
-            ? 1.2 + Math.random() * 2.8
-            : 5 + Math.random() * 16,
-      vx: mode === 'bubbles' ? (Math.random() - 0.5) * 0.35 : (Math.random() - 0.5) * 0.28,
+            ? 1.4 + Math.random() * 2.8
+            : mode === 'rain'
+              ? 10 + Math.random() * 14
+              : mode === 'diyas'
+                ? 3 + Math.random() * 5
+                : mode === 'hearts'
+                  ? 5 + Math.random() * 7
+                  : mode === 'confetti'
+                    ? 4 + Math.random() * 5
+                    : 5 + Math.random() * 15,
+      vx:
+        mode === 'rain'
+          ? -1.2
+          : mode === 'bubbles' || mode === 'diyas' || mode === 'hearts'
+            ? (Math.random() - 0.5) * 0.35
+            : (Math.random() - 0.5) * 0.4,
       vy:
         mode === 'stars'
           ? 0
-          : mode === 'snow'
-            ? 0.45 + Math.random() * 0.9
-            : -(0.35 + Math.random() * 0.75),
+          : mode === 'rain'
+            ? 6.5 + Math.random() * 3.5
+            : mode === 'snow' || mode === 'confetti'
+              ? 0.55 + Math.random() * 1.1
+              : -(0.4 + Math.random() * 0.7),
       phase: Math.random() * Math.PI * 2,
-      alpha: mode === 'bubbles' ? 0.14 + Math.random() * 0.22 : 0.4 + Math.random() * 0.6,
+      alpha: mode === 'bubbles' ? 0.14 + Math.random() * 0.22 : 0.4 + Math.random() * 0.55,
+      color: confettiColors[i % confettiColors.length],
     }));
 
     const render = (time: number) => {
+      if (document.hidden) {
+        rafId = window.requestAnimationFrame(render);
+        return;
+      }
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       for (const p of particles) {
         if (!prefersReduced) {
-          p.x += p.vx + (mode !== 'stars' ? Math.sin(time * 0.0008 + p.phase) * 0.15 : 0);
+          p.x += p.vx + (mode !== 'stars' && mode !== 'rain' ? Math.sin(time * 0.0008 + p.phase) * 0.2 : 0);
           p.y += p.vy;
         }
 
         if (p.y > canvas.height + 24) {
-          p.y = -12;
+          p.y = -14;
           p.x = Math.random() * canvas.width;
         } else if (p.y < -28) {
           p.y = canvas.height + 20;
@@ -78,8 +103,47 @@ function ParticleCanvas({ mode }: { mode: 'stars' | 'snow' | 'bubbles' }) {
         } else if (mode === 'snow') {
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(241, 245, 249, ${p.alpha * 0.75})`;
+          ctx.fillStyle = `rgba(241, 245, 249, ${p.alpha * 0.78})`;
           ctx.fill();
+        } else if (mode === 'rain') {
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - 3, p.y + p.r);
+          ctx.strokeStyle = `rgba(186, 230, 253, ${p.alpha * 0.5})`;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        } else if (mode === 'confetti') {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(time * 0.002 + p.phase);
+          ctx.fillStyle = p.color;
+          ctx.globalAlpha = p.alpha * 0.7;
+          ctx.fillRect(-p.r / 2, -p.r / 2, p.r, p.r * 0.65);
+          ctx.restore();
+        } else if (mode === 'diyas') {
+          const glow = 0.55 + 0.45 * Math.sin(time * 0.004 + p.phase);
+          const grad = ctx.createRadialGradient(p.x, p.y, 0.5, p.x, p.y, p.r * 2.8);
+          grad.addColorStop(0, `rgba(254, 240, 138, ${0.9 * glow})`);
+          grad.addColorStop(0.5, `rgba(251, 146, 60, ${0.42 * glow})`);
+          grad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r * 2.8, 0, Math.PI * 2);
+          ctx.fillStyle = grad;
+          ctx.fill();
+        } else if (mode === 'hearts') {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.globalAlpha = p.alpha * 0.65;
+          ctx.fillStyle = '#fb7185';
+          const s = p.r * 0.14;
+          ctx.beginPath();
+          ctx.moveTo(0, 3 * s);
+          ctx.bezierCurveTo(0, -1 * s, -6 * s, -1 * s, -6 * s, 3 * s);
+          ctx.bezierCurveTo(-6 * s, 7 * s, 0, 10 * s, 0, 12 * s);
+          ctx.bezierCurveTo(0, 10 * s, 6 * s, 7 * s, 6 * s, 3 * s);
+          ctx.bezierCurveTo(6 * s, -1 * s, 0, -1 * s, 0, 3 * s);
+          ctx.fill();
+          ctx.restore();
         } else {
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
@@ -88,10 +152,9 @@ function ParticleCanvas({ mode }: { mode: 'stars' | 'snow' | 'bubbles' }) {
           ctx.strokeStyle = `rgba(255, 255, 255, ${p.alpha * 0.85})`;
           ctx.lineWidth = 1;
           ctx.stroke();
-          // Tiny bubble specular highlight
           ctx.beginPath();
           ctx.arc(p.x - p.r * 0.3, p.y - p.r * 0.3, p.r * 0.22, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(255, 255, 255, ${p.alpha * 1.1})`;
+          ctx.fillStyle = `rgba(255, 255, 255, ${p.alpha})`;
           ctx.fill();
         }
       }
@@ -100,7 +163,6 @@ function ParticleCanvas({ mode }: { mode: 'stars' | 'snow' | 'bubbles' }) {
     };
 
     rafId = window.requestAnimationFrame(render);
-
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
@@ -116,28 +178,35 @@ function ParticleCanvas({ mode }: { mode: 'stars' | 'snow' | 'bubbles' }) {
   );
 }
 
+const PARTICLE_MODES: BackgroundMode[] = ['stars', 'snow', 'bubbles', 'rain', 'confetti', 'diyas', 'hearts'];
+
 export function LiveBackground({ settings, currentSong }: LiveBackgroundProps) {
   const preset = getThemePreset(settings.themePreset);
+  const seasonal = getSeasonalTheme(settings.seasonalTheme);
   const photoSrc = settings.backgroundImage || DEFAULT_WALLPAPER;
   const blurFilter = settings.bgBlur > 0 ? `blur(${settings.bgBlur}px)` : undefined;
   const darknessAlpha = Math.max(0, Math.min(0.85, settings.bgDarkness / 100));
 
+  const effectiveMode: BackgroundMode = seasonal ? seasonal.bgMode : settings.bgMode;
+  const baseGradient = seasonal
+    ? seasonal.gradient
+    : settings.gradientEnabled
+      ? `linear-gradient(145deg, ${settings.gradientColor1}55 0%, #060a14 52%, ${settings.gradientColor2}55 100%)`
+      : settings.bgMode === 'animated-gradient'
+        ? preset.animatedGradient
+        : preset.gradient;
+
+  const isAnimatedGrad =
+    !seasonal && (settings.bgMode === 'animated-gradient' || (settings.gradientEnabled && settings.gradientAnimated));
+
   return (
     <div className="pointer-events-none fixed inset-y-0 left-1/2 w-full max-w-[430px] -translate-x-1/2 overflow-hidden">
-      {/* Base theme gradient always present underneath */}
       <div
-        className={`absolute inset-0 transition-all duration-700 ${
-          settings.bgMode === 'animated-gradient' ? 'animate-gradient-flow' : ''
-        }`}
-        style={{
-          background:
-            settings.bgMode === 'animated-gradient' ? preset.animatedGradient : preset.gradient,
-          filter: blurFilter,
-        }}
+        className={`absolute inset-0 transition-all duration-700 ${isAnimatedGrad ? 'animate-gradient-flow' : ''}`}
+        style={{ background: baseGradient, filter: blurFilter }}
       />
 
-      {/* User photo or default wallpaper */}
-      {settings.bgMode === 'photo' && (
+      {effectiveMode === 'photo' && !seasonal && (
         <img
           src={photoSrc}
           alt=""
@@ -146,8 +215,7 @@ export function LiveBackground({ settings, currentSong }: LiveBackgroundProps) {
         />
       )}
 
-      {/* Playing song cover blur */}
-      {settings.bgMode === 'cover-blur' && currentSong && (
+      {effectiveMode === 'cover-blur' && !seasonal && currentSong && (
         <img
           src={currentSong.thumbnail}
           alt=""
@@ -160,19 +228,17 @@ export function LiveBackground({ settings, currentSong }: LiveBackgroundProps) {
         />
       )}
 
-      {/* Live canvas particles */}
-      {(settings.bgMode === 'stars' ||
-        settings.bgMode === 'snow' ||
-        settings.bgMode === 'bubbles') && <ParticleCanvas mode={settings.bgMode} />}
+      {PARTICLE_MODES.includes(effectiveMode) && (
+        <ParticleCanvas mode={effectiveMode as ParticleKind} />
+      )}
 
-      {/* Darkness + theme glow tint overlay */}
       <div
         className="absolute inset-0 transition-all duration-500"
         style={{
           background:
             settings.themeMode === 'light'
               ? `linear-gradient(180deg, rgba(255,255,255,${Math.max(0.18, 0.55 - darknessAlpha * 0.45)}) 0%, rgba(var(--accent-rgb), 0.14) 55%, rgba(15,23,42,${darknessAlpha * 0.4}) 100%)`
-              : `linear-gradient(180deg, rgba(var(--accent-rgb), 0.14) 0%, rgba(6,10,18,${darknessAlpha}) 58%, rgba(4,6,12,${Math.min(0.92, darknessAlpha + 0.24)}) 100%)`,
+              : `linear-gradient(180deg, rgba(var(--accent-rgb), 0.12) 0%, rgba(6,10,18,${darknessAlpha}) 58%, rgba(4,6,12,${Math.min(0.92, darknessAlpha + 0.24)}) 100%)`,
         }}
       />
     </div>

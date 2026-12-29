@@ -1,12 +1,33 @@
-import { ArrowLeft, Heart, ListMusic, Pause, Play, Plus, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  FolderPlus,
+  HardDrive,
+  Heart,
+  ListMusic,
+  Loader2,
+  Pause,
+  Play,
+  Plus,
+  Share2,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useRef, useState } from 'react';
 import { ALL_CATALOG_SONGS, formatTime } from '../data/catalog';
+import {
+  downloadLocalSongToPhone,
+  formatMegabytes,
+  shareLocalSongFile,
+} from '../services/localSongs';
 import type { Playlist, Song } from '../types';
 import { Artwork } from './Artwork';
 
 interface LibraryScreenProps {
   likedSongs: Song[];
   playlists: Playlist[];
+  localSongs: Song[];
   allKnownSongs: Song[];
   currentSong: Song | null;
   isPlaying: boolean;
@@ -16,11 +37,14 @@ interface LibraryScreenProps {
   onDeletePlaylist: (playlistId: string) => void;
   onRemoveSongFromPlaylist: (playlistId: string, songId: string) => void;
   onOpenPlaylistPicker: (song: Song) => void;
+  onImportLocalSongs: (files: FileList) => Promise<number>;
+  onDeleteLocalSong: (songId: string) => Promise<void>;
 }
 
 export function LibraryScreen({
   likedSongs,
   playlists,
+  localSongs,
   allKnownSongs,
   currentSong,
   isPlaying,
@@ -30,12 +54,90 @@ export function LibraryScreen({
   onDeletePlaylist,
   onRemoveSongFromPlaylist,
   onOpenPlaylistPicker,
+  onImportLocalSongs,
+  onDeleteLocalSong,
 }: LibraryScreenProps) {
   const [segment, setSegment] = useState<'liked' | 'playlists'>('liked');
   const [openPlaylistId, setOpenPlaylistId] = useState<string | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [newPlaylistDesc, setNewPlaylistDesc] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    text: string;
+    tone: 'success' | 'info' | 'error';
+    shareSong?: Song;
+  } | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const totalLocalBytes = localSongs.reduce((acc, s) => acc + (s.sizeBytes ?? 0), 0);
+
+  const showToast = (
+    text: string,
+    tone: 'success' | 'info' | 'error' = 'success',
+    shareSong?: Song
+  ) => {
+    setToast({ text, tone, shareSong });
+    if (!shareSong) {
+      window.setTimeout(() => {
+        setToast((prev) => (prev?.text === text ? null : prev));
+      }, 3200);
+    }
+  };
+
+  const handleImportFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setImporting(true);
+    try {
+      const count = await onImportLocalSongs(files);
+      if (count > 0) {
+        showToast(
+          count === 1
+            ? '1 gaana Mere Gaane me add ho gaya'
+            : `${count} gaane Mere Gaane me add ho gaye`,
+          'success'
+        );
+      } else {
+        showToast('Koi MP3/audio file nahi mili', 'error');
+      }
+    } catch {
+      showToast('Gaana add karne me dikkat aayi', 'error');
+    } finally {
+      setImporting(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleDownloadSong = async (song: Song) => {
+    if (!song.isLocal) return;
+    setDownloadingId(song.id);
+    const result = await downloadLocalSongToPhone(song);
+    setDownloadingId(null);
+
+    if (result === 'downloaded') {
+      showToast('Gaana phone me save ho gaya', 'success');
+    } else if (result === 'shared') {
+      showToast('Gaana share option se bhej diya gaya', 'info');
+    } else if (result === 'blocked') {
+      showToast('Browser ne download roka — Share se save karein', 'info', song);
+    } else {
+      showToast('Ye file device storage me nahi mili', 'error');
+    }
+  };
+
+  const handleShareSong = async (song: Song) => {
+    const shared = await shareLocalSongFile(song);
+    if (shared) {
+      setToast(null);
+      showToast('File Share khul gaya', 'success');
+    } else {
+      showToast('Is device par direct Share available nahi hai', 'error');
+    }
+  };
 
   const findSong = (id: string) =>
     allKnownSongs.find((s) => s.id === id) || ALL_CATALOG_SONGS.find((s) => s.id === id);
@@ -158,16 +260,32 @@ export function LibraryScreen({
                         {song.title}
                       </p>
                       <p className="glass-text-secondary truncate text-xs">
-                        {song.artist} <span aria-hidden="true">·</span>{' '}
+                        {song.isLocal ? 'Offline MP3' : song.artist}{' '}
+                        <span aria-hidden="true">·</span>{' '}
                         <span className="tabular-nums">{formatTime(song.duration)}</span>
                       </p>
                     </div>
                   </button>
+                  {/* Download button ONLY for local offline songs, never YouTube */}
+                  {song.isLocal && (
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadSong(song)}
+                      aria-label={`Download ${song.title}`}
+                      className="glass-text-secondary flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:text-white"
+                    >
+                      {downloadingId === song.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Download className="h-4 w-4" />
+                      )}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => onRemoveSongFromPlaylist(openedPlaylist.id, song.id)}
                     aria-label="Remove from playlist"
-                    className="glass-text-muted flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:text-rose-400"
+                    className="glass-text-muted flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:text-rose-400"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -188,7 +306,8 @@ export function LibraryScreen({
             Library
           </h1>
           <p className="glass-text-muted mt-0.5 text-xs tabular-nums">
-            {likedSongs.length} liked <span aria-hidden="true">·</span> {playlists.length} playlists
+            {localSongs.length} offline <span aria-hidden="true">·</span> {likedSongs.length} liked{' '}
+            <span aria-hidden="true">·</span> {playlists.length} playlists
           </p>
         </div>
         <button
@@ -205,7 +324,194 @@ export function LibraryScreen({
         </button>
       </header>
 
-      {/* Glass segmented control */}
+      {/* Download / import feedback toast */}
+      {toast && (
+        <div
+          role="status"
+          className="liquid-glass-strong flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-xs font-medium"
+          style={{
+            borderColor:
+              toast.tone === 'success'
+                ? 'rgba(52, 211, 153, 0.5)'
+                : toast.tone === 'error'
+                  ? 'rgba(244, 63, 94, 0.5)'
+                  : 'rgba(var(--accent-rgb), 0.5)',
+            color:
+              toast.tone === 'success'
+                ? '#6ee7b7'
+                : toast.tone === 'error'
+                  ? '#fda4af'
+                  : 'var(--text-primary)',
+          }}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            {toast.tone === 'success' && <CheckCircle2 className="h-4 w-4 shrink-0" />}
+            <span className="truncate">{toast.text}</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {toast.shareSong && (
+              <button
+                type="button"
+                onClick={() => handleShareSong(toast.shareSong!)}
+                className="accent-button flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-semibold"
+              >
+                <Share2 className="h-3 w-3" />
+                <span>Share</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              aria-label="Dismiss message"
+              className="glass-text-muted p-1"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* DEDICATED OFFLINE SECTION: Mere Gaane (Offline) */}
+      <section aria-label="Mere Gaane (Offline)" className="liquid-glass space-y-3.5 rounded-[30px] p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
+              style={{
+                background: 'rgba(var(--accent-rgb), 0.18)',
+                color: 'var(--accent-color)',
+              }}
+            >
+              <HardDrive className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-display glass-text-primary text-[16px] font-bold leading-tight">
+                Mere Gaane (Offline)
+              </h2>
+              <p className="glass-text-muted mt-0.5 text-xs tabular-nums">
+                {localSongs.length} {localSongs.length === 1 ? 'song' : 'songs'}{' '}
+                <span aria-hidden="true">·</span> {formatMegabytes(totalLocalBytes)}
+              </p>
+            </div>
+          </div>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="audio/mpeg,audio/mp3,audio/*,.mp3"
+            multiple
+            onChange={handleImportFiles}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={importing}
+            className="accent-button flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold disabled:opacity-50"
+          >
+            {importing ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FolderPlus className="h-3.5 w-3.5" />
+            )}
+            <span>Phone Se Gaana Laao</span>
+          </button>
+        </div>
+
+        {localSongs.length === 0 ? (
+          <div className="liquid-glass-subtle rounded-[22px] px-4 py-6 text-center">
+            <p className="glass-text-secondary text-xs leading-relaxed">
+              Apne phone se MP3 gaane laao aur bina internet ke suno. Gaane app me save rahenge.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {localSongs.map((song) => {
+              const isActive = currentSong?.id === song.id;
+              return (
+                <div
+                  key={song.id}
+                  className="liquid-glass-subtle flex items-center gap-2.5 rounded-[22px] p-2 pr-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onPlaySong(song, localSongs)}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                  >
+                    <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-[14px]">
+                      <Artwork
+                        src={song.thumbnail}
+                        fallbackSrc={song.fallbackCover}
+                        alt={song.title}
+                        className="h-full w-full"
+                      />
+                      {isActive && (
+                        <div className="absolute inset-0 flex items-center justify-center bg-black/45">
+                          {isPlaying ? (
+                            <Pause className="h-4 w-4 fill-current text-white" />
+                          ) : (
+                            <Play className="ml-0.5 h-4 w-4 fill-current text-white" />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className="truncate text-[13.5px] font-semibold leading-snug"
+                        style={{ color: isActive ? 'var(--accent-color)' : 'var(--text-primary)' }}
+                      >
+                        {song.title}
+                      </p>
+                      <p className="glass-text-muted mt-0.5 truncate text-[11px] tabular-nums">
+                        {formatMegabytes(song.sizeBytes ?? 0)}
+                        {song.duration > 0 ? ` · ${formatTime(song.duration)}` : ''}
+                      </p>
+                    </div>
+                  </button>
+
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadSong(song)}
+                      disabled={downloadingId === song.id}
+                      aria-label={`Download ${song.title} to phone`}
+                      title="Download MP3"
+                      className="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-white/10"
+                      style={{ color: 'var(--accent-color)' }}
+                    >
+                      {downloadingId === song.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Download className="h-4 w-4" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPlaylistPicker(song)}
+                      aria-label={`Add ${song.title} to playlist`}
+                      title="Add to playlist"
+                      className="glass-text-secondary flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteLocalSong(song.id)}
+                      aria-label={`Remove ${song.title}`}
+                      title="Remove song"
+                      className="glass-text-muted flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10 hover:text-rose-400"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Glass segmented control for Liked Songs / Playlists */}
       <div className="liquid-glass grid grid-cols-2 rounded-full p-1">
         <button
           type="button"
@@ -347,6 +653,18 @@ export function LibraryScreen({
                     </button>
 
                     <div className="flex shrink-0 items-center gap-1">
+                      {/* Download ONLY on local Mere Gaane songs, never YouTube */}
+                      {song.isLocal && (
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadSong(song)}
+                          aria-label={`Download ${song.title}`}
+                          className="flex h-10 w-10 items-center justify-center rounded-full"
+                          style={{ color: 'var(--accent-color)' }}
+                        >
+                          <Download className="h-[18px] w-[18px]" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onToggleLike(song)}

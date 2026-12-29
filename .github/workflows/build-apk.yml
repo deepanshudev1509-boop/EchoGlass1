@@ -1,0 +1,59 @@
+name: Build EchoGlass Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-android:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build web app to dist
+        run: npm run build
+
+      - name: Add Android platform if missing
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+
+      - name: Apply EchoGlass icon and splash screen assets
+        run: |
+          chmod +x scripts/apply-android-assets.sh
+          bash scripts/apply-android-assets.sh
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build Debug APK
+        run: |
+          chmod +x ./android/gradlew
+          ./android/gradlew -p android assembleDebug
+
+      - name: Upload EchoGlass APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EchoGlass-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

@@ -1,4 +1,4 @@
-import type { FontStyleId, ThemeMode, ThemePresetId } from '../types';
+import type { BackgroundMode, FontStyleId, SeasonalThemeId, ThemeMode, ThemePresetId } from '../types';
 
 export interface ThemePreset {
   id: ThemePresetId;
@@ -15,20 +15,32 @@ export interface ThemePreset {
   swatch: string;
 }
 
+export interface SeasonalTheme {
+  id: SeasonalThemeId;
+  name: string;
+  greeting: string;
+  color1: string;
+  color2: string;
+  accent: string;
+  bgMode: BackgroundMode;
+  gradient: string;
+  swatch: string;
+}
+
 export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'liquid-glass',
     name: 'iPhone Liquid Glass',
-    accentColor: '#34d399',
-    glassSurfaceRgb: '14, 18, 28',
-    logoGlowColor: '#34d399',
+    accentColor: '#22d3ee',
+    glassSurfaceRgb: '10, 16, 28',
+    logoGlowColor: '#22d3ee',
     themeMode: 'dark',
     gradient: 'linear-gradient(155deg, #06131c 0%, #0d2433 42%, #071923 72%, #04090f 100%)',
-    animatedGradient: 'linear-gradient(135deg, #071a26, #0d3b3e, #122a4d, #06111c)',
+    animatedGradient: 'linear-gradient(135deg, #071a26, #0d3b3e, #1e1b4b, #06111c)',
     bgDarkness: 38,
-    borderGlow: 38,
+    borderGlow: 42,
     glassOpacity: 0.24,
-    swatch: 'linear-gradient(135deg, #34d399, #0ea5e9)',
+    swatch: 'linear-gradient(135deg, #22d3ee, #a855f7, #f472b6)',
   },
   {
     id: 'amoled-royal',
@@ -144,6 +156,75 @@ export const THEME_PRESETS: ThemePreset[] = [
   },
 ];
 
+export const SEASONAL_THEMES: SeasonalTheme[] = [
+  {
+    id: 'diwali',
+    name: 'Diwali Gold Diya',
+    greeting: 'Happy Diwali',
+    color1: '#fbbf24',
+    color2: '#f97316',
+    accent: '#fbbf24',
+    bgMode: 'diyas',
+    gradient: 'linear-gradient(155deg, #1b0f03 0%, #4a2607 48%, #261205 100%)',
+    swatch: 'linear-gradient(135deg, #fbbf24, #ea580c)',
+  },
+  {
+    id: 'holi',
+    name: 'Holi Colors',
+    greeting: 'Happy Holi',
+    color1: '#ec4899',
+    color2: '#22d3ee',
+    accent: '#f472b6',
+    bgMode: 'confetti',
+    gradient: 'linear-gradient(155deg, #1f0a2d 0%, #46174f 45%, #0e3148 100%)',
+    swatch: 'linear-gradient(135deg, #ec4899, #fbbf24, #22d3ee)',
+  },
+  {
+    id: 'christmas',
+    name: 'Christmas Snow',
+    greeting: 'Merry Christmas',
+    color1: '#ef4444',
+    color2: '#22c55e',
+    accent: '#f87171',
+    bgMode: 'snow',
+    gradient: 'linear-gradient(155deg, #071b16 0%, #163327 46%, #2a0d12 100%)',
+    swatch: 'linear-gradient(135deg, #ef4444, #22c55e)',
+  },
+  {
+    id: 'independence',
+    name: 'Independence Tricolor',
+    greeting: 'Happy Independence Day',
+    color1: '#fb923c',
+    color2: '#22c55e',
+    accent: '#fb923c',
+    bgMode: 'stars',
+    gradient: 'linear-gradient(160deg, #431a05 0%, #172033 50%, #062b16 100%)',
+    swatch: 'linear-gradient(135deg, #fb923c, #ffffff, #22c55e)',
+  },
+  {
+    id: 'valentine',
+    name: 'Valentine Rose',
+    greeting: 'Happy Valentine’s',
+    color1: '#fb7185',
+    color2: '#e11d48',
+    accent: '#fb7185',
+    bgMode: 'hearts',
+    gradient: 'linear-gradient(155deg, #240712 0%, #5a122c 50%, #1f0614 100%)',
+    swatch: 'linear-gradient(135deg, #fb7185, #be123c)',
+  },
+  {
+    id: 'monsoon',
+    name: 'Monsoon Rain',
+    greeting: 'Cozy Monsoon Vibes',
+    color1: '#38bdf8',
+    color2: '#14b8a6',
+    accent: '#38bdf8',
+    bgMode: 'rain',
+    gradient: 'linear-gradient(155deg, #04131f 0%, #0d2e42 46%, #051822 100%)',
+    swatch: 'linear-gradient(135deg, #38bdf8, #0f766e)',
+  },
+];
+
 export const FONT_STYLES: Array<{
   id: FontStyleId;
   label: string;
@@ -190,4 +271,8 @@ export const FONT_STYLES: Array<{
 
 export function getThemePreset(id: ThemePresetId): ThemePreset {
   return THEME_PRESETS.find((t) => t.id === id) ?? THEME_PRESETS[0];
+}
+
+export function getSeasonalTheme(id: SeasonalThemeId): SeasonalTheme | undefined {
+  return SEASONAL_THEMES.find((t) => t.id === id);
 }

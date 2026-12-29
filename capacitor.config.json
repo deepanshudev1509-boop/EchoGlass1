@@ -1,0 +1,21 @@
+{
+  "appId": "com.echoglass.app",
+  "appName": "EchoGlass",
+  "webDir": "dist",
+  "backgroundColor": "#060b16",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#060b16"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "backgroundColor": "#060b16",
+      "launchShowDuration": 2000,
+      "launchAutoHide": true,
+      "showSpinner": false,
+      "androidScaleType": "CENTER_CROP"
+    }
+  }
+}

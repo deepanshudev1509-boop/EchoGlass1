@@ -1,6 +1,7 @@
 import {
   ChevronDown,
   Disc3,
+  Download,
   Heart,
   ListMusic,
   Mic2,
@@ -9,6 +10,7 @@ import {
   Plus,
   Repeat,
   Repeat1,
+  Share2,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -19,10 +21,15 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatTime } from '../data/catalog';
+import { downloadLocalSongToPhone, shareLocalSongFile } from '../services/localSongs';
 import type {
+  LyricsAlign,
+  LyricsHighlightStyle,
+  PlayButtonShape,
   PlayerStyle,
+  ProgressBarStyle,
   RepeatMode,
   SleepTimerOption,
   Song,
@@ -47,6 +54,15 @@ interface FullPlayerProps {
   isMuted: boolean;
   sleepTimer: SleepTimerOption;
   sleepRemainingSec: number | null;
+  // Part 2 customization props
+  lyricsFontSize?: number;
+  lyricsColor?: string;
+  lyricsHighlightColor?: string;
+  lyricsHighlightStyle?: LyricsHighlightStyle;
+  lyricsAlign?: LyricsAlign;
+  playButtonShape?: PlayButtonShape;
+  playButtonSize?: number;
+  progressBarStyle?: ProgressBarStyle;
   onClose: () => void;
   onTogglePlay: () => void;
   onPrev: () => void;
@@ -77,6 +93,11 @@ const SLEEP_OPTIONS: Array<{ id: SleepTimerOption; label: string }> = [
 
 const STYLE_CYCLE: PlayerStyle[] = ['big', 'round', 'full-cover', 'vinyl', 'cassette'];
 
+const WAVEFORM_HEIGHTS = [
+  28, 46, 72, 38, 86, 56, 40, 94, 62, 34, 78, 52, 88, 42, 68, 96, 50, 36, 82, 60, 44, 90, 54, 32,
+  74, 48, 66, 38,
+];
+
 export function FullPlayer({
   song,
   queue,
@@ -92,6 +113,14 @@ export function FullPlayer({
   isMuted,
   sleepTimer,
   sleepRemainingSec,
+  lyricsFontSize = 18,
+  lyricsColor = 'rgba(255,255,255,0.68)',
+  lyricsHighlightColor,
+  lyricsHighlightStyle = 'glow',
+  lyricsAlign = 'left',
+  playButtonShape = 'circle',
+  playButtonSize = 68,
+  progressBarStyle = 'thin',
   onClose,
   onTogglePlay,
   onPrev,
@@ -111,6 +140,43 @@ export function FullPlayer({
   const [showQueue, setShowQueue] = useState(false);
   const [showLyrics, setShowLyrics] = useState(false);
   const [showSleepSheet, setShowSleepSheet] = useState(false);
+  const [downloadToast, setDownloadToast] = useState<{
+    message: string;
+    canShare?: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!downloadToast) return;
+    const t = window.setTimeout(() => setDownloadToast(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [downloadToast]);
+
+  const handleDownloadLocal = async () => {
+    if (!song.isLocal) return;
+    const result = await downloadLocalSongToPhone(song);
+    if (result === 'downloaded') {
+      setDownloadToast({ message: 'Gaana phone me save ho gaya' });
+    } else if (result === 'shared') {
+      setDownloadToast({ message: 'File share sheet me khul gayi' });
+    } else if (result === 'blocked') {
+      setDownloadToast({
+        message: 'Download block hua — Share se save karein',
+        canShare: true,
+      });
+    } else {
+      setDownloadToast({ message: 'Song file nahi mili' });
+    }
+  };
+
+  const handleShareLocal = async () => {
+    if (!song.isLocal) return;
+    const ok = await shareLocalSongFile(song);
+    if (ok) {
+      setDownloadToast({ message: 'Gaana share kar diya gaya' });
+    } else {
+      setDownloadToast({ message: 'Is device par Share available nahi hai' });
+    }
+  };
 
   const safeDuration = Math.max(duration || song.duration || 200, 1);
   const progressPct = Math.max(0, Math.min(100, (currentTime / safeDuration) * 100));
@@ -141,6 +207,12 @@ export function FullPlayer({
         ? formatTime(sleepRemainingSec)
         : null;
 
+  const resolvedPlaySize = Math.max(54, Math.min(82, playButtonSize));
+  const playShapeClass =
+    playButtonShape === 'rounded-square'
+      ? 'rounded-[22px]'
+      : 'rounded-full';
+
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 backdrop-blur-md"
@@ -149,7 +221,7 @@ export function FullPlayer({
       aria-label="Full music player"
     >
       <div className="animate-sheet-up relative flex h-full w-full max-w-[430px] flex-col overflow-hidden">
-        {/* Background layer (Big Cover Full Screen sharpens the cover directly behind everything!) */}
+        {/* Background layer */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           <img
             src={song.thumbnail}
@@ -191,7 +263,11 @@ export function FullPlayer({
             <div className="text-center">
               <p className="text-[11px] font-medium text-white/60">Now Playing</p>
               <p className="text-xs font-semibold capitalize text-white/90">
-                {song.section === 'search' ? 'YouTube Stream' : `${song.section} hits`}
+                {song.isLocal
+                  ? 'Offline MP3'
+                  : song.section === 'search'
+                    ? 'YouTube Stream'
+                    : `${song.section} hits`}
               </p>
             </div>
 
@@ -254,7 +330,6 @@ export function FullPlayer({
 
             {playerStyle === 'vinyl' && (
               <div className="relative flex items-center justify-center">
-                {/* Tonearm */}
                 <div
                   className="pointer-events-none absolute -top-2 right-2 z-20 h-28 w-2 origin-top rounded-full bg-gradient-to-b from-slate-200 via-slate-400 to-slate-600 shadow-lg transition-transform duration-500"
                   style={{ transform: isPlaying ? 'rotate(24deg)' : 'rotate(4deg)' }}
@@ -262,7 +337,6 @@ export function FullPlayer({
                   <div className="absolute -top-2 -left-2 h-6 w-6 rounded-full border border-white/50 bg-slate-300 shadow" />
                 </div>
 
-                {/* Black grooved vinyl platter */}
                 <div
                   className={`relative flex h-[272px] w-[272px] items-center justify-center rounded-full border border-white/20 shadow-[0_28px_60px_-10px_rgba(0,0,0,0.85)] ${
                     isPlaying ? 'animate-vinyl' : 'animate-vinyl-paused'
@@ -287,7 +361,6 @@ export function FullPlayer({
 
             {playerStyle === 'cassette' && (
               <div className="liquid-glass-strong relative w-full max-w-[310px] rounded-[28px] border border-white/30 p-4 shadow-2xl">
-                {/* Cassette sticker label */}
                 <div
                   className="mb-3 flex items-center gap-3 rounded-2xl p-2.5"
                   style={{
@@ -309,7 +382,6 @@ export function FullPlayer({
                   </div>
                 </div>
 
-                {/* Tape window & spinning reels */}
                 <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/20 bg-black/55 px-5 py-4">
                   <div
                     className={`flex h-14 w-14 items-center justify-center rounded-full border-2 border-white/55 bg-white/10 ${
@@ -355,7 +427,6 @@ export function FullPlayer({
               </div>
             )}
 
-            {/* Live theme-colored audio visualizer */}
             {playerStyle !== 'full-cover' && (
               <AudioVisualizer style={visualizerStyle} isPlaying={isPlaying} />
             )}
@@ -377,6 +448,17 @@ export function FullPlayer({
                 <p className="mt-0.5 truncate text-sm text-white/75">{song.artist}</p>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
+                {song.isLocal && (
+                  <button
+                    type="button"
+                    onClick={handleDownloadLocal}
+                    aria-label="Download MP3 to phone"
+                    title="MP3 save karein"
+                    className="liquid-glass-button flex h-10 w-10 items-center justify-center rounded-full text-white"
+                  >
+                    <Download className="h-[18px] w-[18px]" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onOpenPlaylistPicker}
@@ -449,23 +531,110 @@ export function FullPlayer({
               </button>
             </div>
 
-            {/* Interactive seek bar */}
-            <div className="space-y-1">
-              <input
-                type="range"
-                min={0}
-                max={safeDuration}
-                step={0.5}
-                value={Math.min(currentTime, safeDuration)}
-                onChange={(e) => onSeek(Number(e.target.value))}
-                aria-label="Seek song position"
-                className="glass-slider w-full"
-                style={{
-                  background: `linear-gradient(to right, var(--accent-color) ${progressPct}%, rgba(255,255,255,0.22) ${progressPct}%)`,
-                  height: '6px',
-                  borderRadius: '9999px',
-                }}
-              />
+            {/* Interactive customizable seek bar */}
+            <div className="space-y-1.5">
+              {progressBarStyle === 'thick-glass' && (
+                <div className="relative flex h-6 items-center">
+                  <div className="h-3.5 w-full overflow-hidden rounded-full border border-white/25 bg-white/12 backdrop-blur-md">
+                    <div
+                      className="h-full rounded-full transition-all duration-150"
+                      style={{
+                        width: `${progressPct}%`,
+                        background: 'var(--accent-gradient)',
+                        boxShadow: '0 0 12px rgba(var(--accent-rgb), 0.55)',
+                      }}
+                    />
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={safeDuration}
+                    step={0.5}
+                    value={Math.min(currentTime, safeDuration)}
+                    onChange={(e) => onSeek(Number(e.target.value))}
+                    aria-label="Seek song position"
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </div>
+              )}
+
+              {progressBarStyle === 'waveform' && (
+                <div className="relative flex h-8 items-center justify-between gap-[3px]">
+                  {WAVEFORM_HEIGHTS.map((h, i) => {
+                    const barPct = ((i + 0.5) / WAVEFORM_HEIGHTS.length) * 100;
+                    const active = barPct <= progressPct;
+                    return (
+                      <span
+                        key={i}
+                        className="flex-1 rounded-full transition-colors duration-150"
+                        style={{
+                          height: `${h}%`,
+                          background: active ? 'var(--accent-gradient)' : 'rgba(255,255,255,0.24)',
+                        }}
+                      />
+                    );
+                  })}
+                  <input
+                    type="range"
+                    min={0}
+                    max={safeDuration}
+                    step={0.5}
+                    value={Math.min(currentTime, safeDuration)}
+                    onChange={(e) => onSeek(Number(e.target.value))}
+                    aria-label="Seek song position"
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </div>
+              )}
+
+              {progressBarStyle === 'dots' && (
+                <div className="relative flex h-6 items-center justify-between px-0.5">
+                  {Array.from({ length: 20 }).map((_, i) => {
+                    const dotPct = ((i + 0.5) / 20) * 100;
+                    const active = dotPct <= progressPct;
+                    return (
+                      <span
+                        key={i}
+                        className="h-2.5 w-2.5 rounded-full transition-transform duration-150"
+                        style={{
+                          background: active ? 'var(--accent-gradient)' : 'rgba(255,255,255,0.24)',
+                          transform: active ? 'scale(1.1)' : 'scale(0.85)',
+                          boxShadow: active ? '0 0 8px rgba(var(--accent-rgb), 0.5)' : 'none',
+                        }}
+                      />
+                    );
+                  })}
+                  <input
+                    type="range"
+                    min={0}
+                    max={safeDuration}
+                    step={0.5}
+                    value={Math.min(currentTime, safeDuration)}
+                    onChange={(e) => onSeek(Number(e.target.value))}
+                    aria-label="Seek song position"
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </div>
+              )}
+
+              {progressBarStyle === 'thin' && (
+                <input
+                  type="range"
+                  min={0}
+                  max={safeDuration}
+                  step={0.5}
+                  value={Math.min(currentTime, safeDuration)}
+                  onChange={(e) => onSeek(Number(e.target.value))}
+                  aria-label="Seek song position"
+                  className="glass-slider w-full"
+                  style={{
+                    background: `linear-gradient(to right, var(--grad-c1, var(--accent-color)) 0%, var(--grad-c2, var(--accent-color)) ${progressPct}%, rgba(255,255,255,0.22) ${progressPct}%)`,
+                    height: '6px',
+                    borderRadius: '9999px',
+                  }}
+                />
+              )}
+
               <div className="flex items-center justify-between text-xs font-medium text-white/65 tabular-nums">
                 <span>{formatTime(currentTime)}</span>
                 <span>{formatTime(safeDuration)}</span>
@@ -499,7 +668,24 @@ export function FullPlayer({
                 type="button"
                 onClick={onTogglePlay}
                 aria-label={isPlaying ? 'Pause' : 'Play'}
-                className="accent-button flex h-[68px] w-[68px] items-center justify-center rounded-full"
+                className={`flex items-center justify-center transition-transform active:scale-95 ${playShapeClass} ${
+                  playButtonShape === 'glass-bubble' ? 'text-white backdrop-blur-xl' : 'accent-button'
+                }`}
+                style={
+                  playButtonShape === 'glass-bubble'
+                    ? {
+                        width: resolvedPlaySize,
+                        height: resolvedPlaySize,
+                        background: 'rgba(var(--accent-rgb), 0.24)',
+                        border: '1.5px solid rgba(var(--accent-rgb), 0.85)',
+                        boxShadow:
+                          '0 0 26px -4px rgba(var(--accent-rgb), 0.72), inset 0 1px 0 rgba(255,255,255,0.55)',
+                      }
+                    : {
+                        width: resolvedPlaySize,
+                        height: resolvedPlaySize,
+                      }
+                }
               >
                 {isPlaying ? (
                   <Pause className="h-7 w-7 fill-current" />
@@ -577,11 +763,35 @@ export function FullPlayer({
           </div>
         </div>
 
-        {/* Synced Lyrics Overlay */}
+        {/* Local MP3 Download feedback toast */}
+        {downloadToast && (
+          <div className="pointer-events-none absolute top-[max(68px,calc(env(safe-area-inset-top)+56px))] right-5 left-5 z-30 flex justify-center">
+            <div className="pointer-events-auto liquid-glass-strong flex items-center gap-2.5 rounded-full border border-white/25 px-4 py-2 text-xs font-semibold text-white shadow-xl">
+              <span>{downloadToast.message}</span>
+              {downloadToast.canShare && song.isLocal && (
+                <button
+                  type="button"
+                  onClick={handleShareLocal}
+                  className="accent-button flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold"
+                >
+                  <Share2 className="h-3 w-3" />
+                  <span>Share</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Synced Lyrics Overlay with Part 2 customization */}
         {showLyrics && (
           <LyricsView
             song={song}
             currentTime={currentTime}
+            fontSize={lyricsFontSize}
+            lyricsColor={lyricsColor}
+            highlightColor={lyricsHighlightColor}
+            highlightStyle={lyricsHighlightStyle}
+            align={lyricsAlign}
             onSeek={onSeek}
             onClose={() => setShowLyrics(false)}
           />

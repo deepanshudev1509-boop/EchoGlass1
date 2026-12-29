@@ -5,6 +5,16 @@ export type SectionKey =
   | 'punjabi'
   | 'english';
 
+export type HomeSectionId =
+  | 'recent'
+  | 'mood'
+  | 'trending'
+  | 'bollywood'
+  | 'haryanvi'
+  | 'punjabi'
+  | 'english'
+  | 'top50';
+
 export type MoodKey =
   | 'sad'
   | 'party'
@@ -15,14 +25,19 @@ export type MoodKey =
   | 'drive';
 
 export interface Song {
-  id: string; // YouTube Video ID
+  id: string; // YouTube Video ID or local-... IndexedDB ID
   title: string;
   artist: string;
-  section: SectionKey | 'search';
+  section: SectionKey | 'search' | 'local';
   duration: number; // seconds
   thumbnail: string;
   fallbackCover: string;
   plays?: string;
+  isLocal?: boolean;
+  fileName?: string;
+  sizeBytes?: number;
+  mimeType?: string;
+  addedAt?: number;
 }
 
 export interface CatalogSection {
@@ -61,6 +76,15 @@ export type ThemePresetId =
   | 'forest-green'
   | 'golden-luxury';
 
+export type SeasonalThemeId =
+  | 'none'
+  | 'diwali'
+  | 'holi'
+  | 'christmas'
+  | 'independence'
+  | 'valentine'
+  | 'monsoon';
+
 export type BackgroundMode =
   | 'gradient'
   | 'photo'
@@ -68,7 +92,11 @@ export type BackgroundMode =
   | 'animated-gradient'
   | 'stars'
   | 'snow'
-  | 'bubbles';
+  | 'bubbles'
+  | 'rain'
+  | 'confetti'
+  | 'diyas'
+  | 'hearts';
 
 export type FontStyleId = 'iphone' | 'modern' | 'serif' | 'gaming' | 'handwritten';
 export type NavStyleId = 'floating-pill' | 'floating-circle' | 'full-bar' | 'minimal-dots';
@@ -78,6 +106,25 @@ export type VisualizerStyle = 'bars' | 'wave' | 'circle' | 'none';
 export type GreetingStyle = 'classic' | 'minimal' | 'poetic' | 'time-emoji';
 export type AnimationSpeed = 'slow' | 'normal' | 'fast';
 export type PageTransitionStyle = 'fade' | 'slide' | 'zoom';
+
+// Part 2 types
+export type HomeCardStyle = 'big-cards' | 'small-cards' | 'list-view' | 'grid-view';
+export type LogoStyle = 'neon-icon' | 'wave-circle' | 'music-note' | 'headphone' | 'letter-e';
+export type LogoAnimation = 'pulse' | 'rotate-slow' | 'wave-move' | 'none';
+export type BorderStyle = 'normal' | 'glowing' | 'rainbow' | 'golden-shine' | 'neon-pulse';
+export type LyricsHighlightStyle = 'glow' | 'pill' | 'big-bold';
+export type LyricsAlign = 'center' | 'left';
+export type PlayButtonShape = 'circle' | 'rounded-square' | 'glass-bubble';
+export type ProgressBarStyle = 'thin' | 'thick-glass' | 'waveform' | 'dots';
+export type ProfileFrame = 'gold-ring' | 'neon-ring' | 'glass-ring' | 'none';
+export type SplashAnimation = 'zoom-in' | 'wave-ripple' | 'fade-glow';
+export type IconStyle = 'outline' | 'bold' | 'neon-glow' | 'minimal-thin';
+
+export interface HomeSectionConfig {
+  id: HomeSectionId;
+  label: string;
+  visible: boolean;
+}
 
 export type ThemeMode = 'dark' | 'light';
 export type TabId = 'home' | 'search' | 'library' | 'settings';
@@ -100,49 +147,103 @@ export interface EqSettings {
 export type SleepTimerOption = 'off' | '5' | '10' | '15' | '30' | '45' | '60' | 'end';
 
 export interface AppSettings {
-  // Core appearance
+  // Core appearance (Part 1)
   themePreset: ThemePresetId;
   backgroundImage: string | null;
   bgMode: BackgroundMode;
-  bgBlur: number; // 0 to 40 px
-  bgDarkness: number; // 0 to 85 %
-  glassOpacity: number; // 0.08 to 0.72
-  blurAmount: number; // 4 to 44 px
-  borderGlow: number; // 0 to 100 %
-  cornerRadius: number; // 8 to 36 px
-  shadowStrength: number; // 0 to 100 %
+  bgBlur: number;
+  bgDarkness: number;
+  glassOpacity: number;
+  blurAmount: number;
+  borderGlow: number;
+  cornerRadius: number;
+  shadowStrength: number;
   accentColor: string;
   dynamicColor: boolean;
   themeMode: ThemeMode;
 
-  // Typography
+  // Typography (Part 1)
   fontStyle: FontStyleId;
-  fontSizeScale: number; // 0.88 to 1.16
+  fontSizeScale: number;
 
-  // Navigation & players
+  // Navigation & players (Part 1)
   navStyle: NavStyleId;
-  navScale: number; // 0.85 to 1.18
+  navScale: number;
   playerStyle: PlayerStyle;
   miniPlayerStyle: MiniPlayerStyle;
   visualizerStyle: VisualizerStyle;
 
-  // Personal touch
+  // Personal touch (Part 1)
   userName: string;
   profilePhoto: string | null;
   greetingStyle: GreetingStyle;
   splashText: string;
   logoGlowColor: string;
 
-  // Motion
+  // Motion (Part 1)
   animSpeed: AnimationSpeed;
   pageTransition: PageTransitionStyle;
+
+  // Part 2: Home Layout
+  homeSections: HomeSectionConfig[];
+  homeCardStyle: HomeCardStyle;
+  homeCardScale: number; // 0.85 to 1.18
+
+  // Part 2: Logo & Name Customize
+  appDisplayName: string;
+  logoStyle: LogoStyle;
+  logoSize: number; // 32 to 54
+  logoAnimation: LogoAnimation;
+
+  // Part 2: Double Color Gradient
+  gradientEnabled: boolean;
+  gradientColor1: string;
+  gradientColor2: string;
+  gradientAnimated: boolean;
+
+  // Part 2: Border Animation
+  borderStyle: BorderStyle;
+  borderThickness: number; // 1 to 3.5 px
+
+  // Part 2: Lyrics Customize
+  lyricsFontSize: number; // 14 to 28 px
+  lyricsColor: string;
+  lyricsHighlightColor: string;
+  lyricsHighlightStyle: LyricsHighlightStyle;
+  lyricsAlign: LyricsAlign;
+
+  // Part 2: Button & Slider Style
+  playButtonShape: PlayButtonShape;
+  playButtonSize: number; // 56 to 80 px
+  progressBarStyle: ProgressBarStyle;
+
+  // Part 2: Seasonal Themes
+  seasonalTheme: SeasonalThemeId;
+
+  // Part 2: Profile Customize
+  profileBanner: string | null;
+  profileFrame: ProfileFrame;
+  userNameFont: FontStyleId;
+  userNameColor: string;
+  totalSongsPlayed: number;
+
+  // Part 2: Splash Screen
+  splashEnabled: boolean;
+  splashAnimation: SplashAnimation;
+
+  // Part 2: Icon Pack
+  iconStyle: IconStyle;
+  iconScale: number; // 0.85 to 1.2
+
+  // Playback quality
+  dataSaver: boolean;
 
   // Audio FX
   equalizer: EqSettings;
 }
 
 export interface LyricLine {
-  time: number; // seconds
+  time: number;
   text: string;
 }
 

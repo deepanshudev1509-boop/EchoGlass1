@@ -14,6 +14,7 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  Wifi,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { ACCENT_PRESETS, EQ_PRESETS, STORAGE_KEYS, YOUTUBE_API_KEY } from '../config';
@@ -505,6 +506,56 @@ export function SettingsScreen({
             className="absolute top-1 left-1 h-5.5 w-5.5 rounded-full bg-white shadow-md transition-transform duration-200"
             style={{
               transform: settings.dynamicColor ? 'translateX(22px)' : 'translateX(0)',
+            }}
+          />
+        </button>
+      </section>
+
+      {/* Data Saver toggle (144p ON / 360p OFF) */}
+      <section className="liquid-glass flex items-center justify-between gap-3 rounded-[28px] p-4">
+        <div className="flex items-center gap-3">
+          <div
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl"
+            style={{
+              background: settings.dataSaver
+                ? 'rgba(var(--accent-rgb), 0.2)'
+                : 'rgba(255,255,255,0.08)',
+              color: settings.dataSaver ? 'var(--accent-color)' : 'var(--text-secondary)',
+            }}
+          >
+            <Wifi className="h-[18px] w-[18px]" />
+          </div>
+          <div>
+            <h2 className="font-display glass-text-primary text-[15px] font-semibold">
+              Data Saver
+            </h2>
+            <p className="glass-text-muted text-xs">
+              {settings.dataSaver
+                ? 'ON · 144p ultra-low stream for smooth playback'
+                : 'OFF · 360p balanced audio stream'}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={settings.dataSaver}
+          aria-label="Toggle Data Saver"
+          onClick={() => onUpdate({ dataSaver: !settings.dataSaver })}
+          className="relative h-8 w-14 shrink-0 rounded-full border transition-colors duration-200"
+          style={{
+            backgroundColor: settings.dataSaver
+              ? 'var(--accent-color)'
+              : 'rgba(255,255,255,0.14)',
+            borderColor: settings.dataSaver
+              ? 'var(--accent-color)'
+              : 'rgba(255,255,255,0.22)',
+          }}
+        >
+          <span
+            className="absolute top-1 left-1 h-5.5 w-5.5 rounded-full bg-white shadow-md transition-transform duration-200"
+            style={{
+              transform: settings.dataSaver ? 'translateX(22px)' : 'translateX(0)',
             }}
           />
         </button>

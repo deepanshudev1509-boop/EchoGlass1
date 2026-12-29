@@ -18,15 +18,22 @@ import { PlaylistPickerSheet } from './components/PlaylistPickerSheet';
 import { SearchScreen } from './components/SearchScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import {
+  DEFAULT_HOME_SECTIONS,
   DEFAULT_SETTINGS,
   DEFAULT_WALLPAPER,
   STORAGE_KEYS,
   getActiveYouTubeApiKey,
 } from './config';
 import { ALL_CATALOG_SONGS, CATALOG_SECTIONS, INITIAL_PLAYLISTS } from './data/catalog';
-import { FONT_STYLES, getThemePreset } from './data/themes';
+import { FONT_STYLES, getSeasonalTheme, getThemePreset } from './data/themes';
+import { useLocalAudioPlayer } from './hooks/useLocalAudioPlayer';
 import { useMediaSession } from './hooks/useMediaSession';
 import { useYouTubePlayer } from './hooks/useYouTubePlayer';
+import {
+  deleteLocalSong,
+  getAllLocalSongs,
+  importLocalAudioFiles,
+} from './services/localSongs';
 import { fetchHomeSectionsFromYouTube } from './services/youtube';
 import type {
   AppSettings,
@@ -68,16 +75,27 @@ export default function App() {
   const [activeMood, setActiveMood] = useState<MoodPlaylist | null>(null);
   const [showEqualizer, setShowEqualizer] = useState(false);
   const [showCustomize, setShowCustomize] = useState(false);
-  const [showSplash, setShowSplash] = useState(true);
+  const [showSplash, setShowSplash] = useState(() => {
+    const saved = loadJson<Partial<AppSettings>>(STORAGE_KEYS.settings, {});
+    return saved.splashEnabled ?? DEFAULT_SETTINGS.splashEnabled;
+  });
   const [homeSections, setHomeSections] = useState<CatalogSection[]>(CATALOG_SECTIONS);
   const [isReloadingHome, setIsReloadingHome] = useState(false);
 
   // Customization settings saved in localStorage (merges gracefully with older saved keys)
   const [settings, setSettings] = useState<AppSettings>(() => {
     const saved = loadJson<Partial<AppSettings>>(STORAGE_KEYS.settings, {});
+    const savedSections = Array.isArray(saved.homeSections) && saved.homeSections.length > 0
+      ? saved.homeSections
+      : DEFAULT_HOME_SECTIONS;
+    const missingSections = DEFAULT_HOME_SECTIONS.filter(
+      (def) => !savedSections.some((item) => item.id === def.id)
+    );
     return {
       ...DEFAULT_SETTINGS,
       ...saved,
+      dataSaver: saved.dataSaver ?? DEFAULT_SETTINGS.dataSaver,
+      homeSections: [...savedSections, ...missingSections],
       equalizer: {
         ...DEFAULT_SETTINGS.equalizer,
         ...(saved.equalizer ?? {}),
@@ -99,6 +117,7 @@ export default function App() {
   const [playlists, setPlaylists] = useState<Playlist[]>(() =>
     loadJson<Playlist[]>(STORAGE_KEYS.playlists, INITIAL_PLAYLISTS)
   );
+  const [localSongs, setLocalSongs] = useState<Song[]>([]);
   const [extraSongs, setExtraSongs] = useState<Song[]>([]);
 
   // Player & queue state
@@ -119,11 +138,12 @@ export default function App() {
   const savedVolumeBeforeFadeRef = useRef<number>(100);
   sleepTimerRef.current = sleepTimer;
 
-  // Hide custom splash screen cleanly after brief intro
+  // Hide custom splash screen cleanly after 2 seconds when enabled
   useEffect(() => {
-    const timer = window.setTimeout(() => setShowSplash(false), 1450);
+    if (!showSplash) return;
+    const timer = window.setTimeout(() => setShowSplash(false), 2000);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [showSplash]);
 
   // Persist settings, likes, playlists, and recently played history
   useEffect(() => {
@@ -176,10 +196,15 @@ export default function App() {
     };
   }, [settings.dynamicColor, currentSong?.id]);
 
+  const activeSeasonal = getSeasonalTheme(settings.seasonalTheme);
   const effectiveAccentColor =
-    settings.dynamicColor && dynamicAccent ? dynamicAccent : settings.accentColor;
+    settings.dynamicColor && dynamicAccent
+      ? dynamicAccent
+      : activeSeasonal
+        ? activeSeasonal.accent
+        : settings.accentColor;
 
-  // Apply all Customize Studio CSS variables cleanly to :root
+  // Apply all Customize Studio Part 1 & Part 2 CSS variables cleanly to :root
   useEffect(() => {
     const root = document.documentElement;
     const theme = getThemePreset(settings.themePreset);
@@ -187,19 +212,55 @@ export default function App() {
     const animMs =
       settings.animSpeed === 'slow' ? '440ms' : settings.animSpeed === 'fast' ? '150ms' : '260ms';
 
+    const useGradient = Boolean(activeSeasonal) || settings.gradientEnabled;
+    const gradC1 = activeSeasonal
+      ? activeSeasonal.color1
+      : useGradient
+        ? settings.gradientColor1
+        : effectiveAccentColor;
+    const gradC2 = activeSeasonal
+      ? activeSeasonal.color2
+      : useGradient
+        ? settings.gradientColor2
+        : effectiveAccentColor;
+    const accentGradient = useGradient
+      ? `linear-gradient(135deg, ${gradC1}, ${gradC2})`
+      : effectiveAccentColor;
+
     root.style.setProperty('--glass-opacity', String(settings.glassOpacity));
     root.style.setProperty('--glass-blur', `${settings.blurAmount}px`);
     root.style.setProperty('--glass-radius', `${settings.cornerRadius}px`);
     root.style.setProperty('--glass-border-glow', String(settings.borderGlow / 100));
+    root.style.setProperty('--glass-border-width', `${settings.borderThickness}px`);
     root.style.setProperty('--glass-shadow-alpha', String((settings.shadowStrength / 100) * 0.72));
     root.style.setProperty('--accent-color', effectiveAccentColor);
     root.style.setProperty('--accent-rgb', hexToRgb(effectiveAccentColor));
+    root.style.setProperty('--grad-c1', gradC1);
+    root.style.setProperty('--grad-c2', gradC2);
+    root.style.setProperty('--accent-gradient', accentGradient);
     root.style.setProperty('--logo-glow-color', settings.logoGlowColor || effectiveAccentColor);
     root.style.setProperty('--font-display', font.displayFont);
     root.style.setProperty('--font-body', font.bodyFont);
     root.style.setProperty('--font-scale', String(settings.fontSizeScale));
     root.style.setProperty('--nav-scale', String(settings.navScale));
+    root.style.setProperty('--icon-scale', String(settings.iconScale));
     root.style.setProperty('--anim-duration', animMs);
+
+    root.classList.remove(
+      'border-glowing',
+      'border-rainbow',
+      'border-golden-shine',
+      'border-neon-pulse'
+    );
+    if (settings.borderStyle === 'glowing') root.classList.add('border-glowing');
+    else if (settings.borderStyle === 'rainbow') root.classList.add('border-rainbow');
+    else if (settings.borderStyle === 'golden-shine') root.classList.add('border-golden-shine');
+    else if (settings.borderStyle === 'neon-pulse') root.classList.add('border-neon-pulse');
+
+    root.classList.remove('icons-bold', 'icons-minimal-thin', 'icons-neon-glow');
+    if (settings.iconStyle === 'bold') root.classList.add('icons-bold');
+    else if (settings.iconStyle === 'minimal-thin') root.classList.add('icons-minimal-thin');
+    else if (settings.iconStyle === 'neon-glow') root.classList.add('icons-neon-glow');
 
     if (settings.themeMode === 'light') {
       root.classList.remove('dark');
@@ -210,7 +271,7 @@ export default function App() {
       root.classList.remove('light-glass');
       root.style.setProperty('--glass-surface-rgb', theme.glassSurfaceRgb);
     }
-  }, [settings, effectiveAccentColor]);
+  }, [settings, effectiveAccentColor, activeSeasonal]);
 
   const reloadHomeFromYouTube = useCallback(async (overrideKey?: string) => {
     const activeKey = (overrideKey ?? getActiveYouTubeApiKey()).trim();
@@ -235,6 +296,17 @@ export default function App() {
     }
   }, [reloadHomeFromYouTube]);
 
+  // Hydrate offline "Mere Gaane" MP3 list from IndexedDB on app start
+  useEffect(() => {
+    let active = true;
+    getAllLocalSongs().then((songs) => {
+      if (active) setLocalSongs(songs);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const likedSongIds = useMemo(() => likedSongs.map((s) => s.id), [likedSongs]);
 
   const allKnownSongs = useMemo(() => {
@@ -243,11 +315,12 @@ export default function App() {
     for (const sec of homeSections) {
       for (const s of sec.songs) map.set(s.id, s);
     }
+    for (const s of localSongs) map.set(s.id, s);
     for (const s of likedSongs) map.set(s.id, s);
     for (const s of recentSongs) map.set(s.id, s);
     for (const s of extraSongs) map.set(s.id, s);
     return Array.from(map.values());
-  }, [homeSections, likedSongs, recentSongs, extraSongs]);
+  }, [homeSections, localSongs, likedSongs, recentSongs, extraSongs]);
 
   const rememberSong = useCallback((song: Song) => {
     setExtraSongs((prev) => (prev.some((item) => item.id === song.id) ? prev : [...prev, song]));
@@ -255,6 +328,10 @@ export default function App() {
 
   const recordRecentPlay = useCallback((song: Song) => {
     setRecentSongs((prev) => [song, ...prev.filter((item) => item.id !== song.id)].slice(0, 30));
+    setSettings((prev) => ({
+      ...prev,
+      totalSongsPlayed: (prev.totalSongsPlayed ?? 0) + 1,
+    }));
   }, []);
 
   const handlePlaySong = useCallback(
@@ -334,16 +411,36 @@ export default function App() {
     }
   }, [playNextTrack, playerActionsRef]);
 
-  const player = useYouTubePlayer({
-    currentSong,
+  const nextQueueSong = useMemo(() => {
+    if (!currentSong || queue.length === 0) return null;
+    if (repeat === 'one') return currentSong;
+    const idx = queue.findIndex((item) => item.id === currentSong.id);
+    if (idx === -1) return queue[0] ?? null;
+    if (idx + 1 < queue.length) return queue[idx + 1];
+    return repeat === 'all' ? queue[0] ?? null : null;
+  }, [currentSong, queue, repeat]);
+
+  const isLocalActive = Boolean(currentSong?.isLocal);
+
+  const ytPlayer = useYouTubePlayer({
+    currentSong: isLocalActive ? null : currentSong,
+    nextSong: nextQueueSong?.isLocal ? null : nextQueueSong,
+    dataSaver: settings.dataSaver,
     onEnded: handleEnded,
   });
 
-  playerActionsRef.seekTo = player.seekTo;
-  playerActionsRef.play = player.play;
-  playerActionsRef.pause = player.pause;
-  playerActionsRef.setVolume = player.setVolume;
-  playerActionsRef.volume = player.volume;
+  const localPlayer = useLocalAudioPlayer({
+    currentSong: isLocalActive ? currentSong : null,
+    onEnded: handleEnded,
+  });
+
+  const activePlayer = isLocalActive ? localPlayer : ytPlayer;
+
+  playerActionsRef.seekTo = activePlayer.seekTo;
+  playerActionsRef.play = activePlayer.play;
+  playerActionsRef.pause = activePlayer.pause;
+  playerActionsRef.setVolume = activePlayer.setVolume;
+  playerActionsRef.volume = activePlayer.volume;
 
   // Sleep timer countdown with gentle fade-out over the last 4 seconds
   const handleSelectSleepTimer = useCallback(
@@ -354,10 +451,10 @@ export default function App() {
         return;
       }
       const minutes = Number(option);
-      savedVolumeBeforeFadeRef.current = player.volume > 0 ? player.volume : 100;
+      savedVolumeBeforeFadeRef.current = activePlayer.volume > 0 ? activePlayer.volume : 100;
       setSleepRemainingSec(minutes * 60);
     },
-    [player.volume]
+    [activePlayer.volume]
   );
 
   useEffect(() => {
@@ -388,16 +485,28 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, [sleepTimer, sleepRemainingSec !== null, playerActionsRef]);
 
+  const activateSongEngine = useCallback(
+    (song: Song) => {
+      if (song.isLocal) {
+        ytPlayer.pause();
+      } else {
+        localPlayer.pause();
+        ytPlayer.activateSongWithSound(song);
+      }
+    },
+    [ytPlayer, localPlayer]
+  );
+
   const handlePlayOrToggleSong = useCallback(
     (song: Song, nextQueue: Song[]) => {
       if (currentSong?.id === song.id) {
-        player.togglePlay();
+        activePlayer.togglePlay();
         return;
       }
-      player.activateSongWithSound(song);
+      activateSongEngine(song);
       handlePlaySong(song, nextQueue);
     },
-    [currentSong?.id, handlePlaySong, player]
+    [currentSong?.id, handlePlaySong, activePlayer, activateSongEngine]
   );
 
   const handleShufflePlayList = useCallback(
@@ -405,25 +514,25 @@ export default function App() {
       if (songs.length === 0) return;
       const shuffled = [...songs].sort(() => Math.random() - 0.5);
       setShuffle(true);
-      player.activateSongWithSound(shuffled[0]);
+      activateSongEngine(shuffled[0]);
       handlePlaySong(shuffled[0], shuffled);
     },
-    [player, handlePlaySong]
+    [activateSongEngine, handlePlaySong]
   );
 
   const handlePrevTrack = useCallback(() => {
     if (!currentSong || queue.length === 0) return;
-    if (player.currentTime > 3) {
-      player.seekTo(0);
+    if (activePlayer.currentTime > 3) {
+      activePlayer.seekTo(0);
       return;
     }
     const idx = queue.findIndex((item) => item.id === currentSong.id);
     const prevIdx = idx <= 0 ? queue.length - 1 : idx - 1;
     const prevSong = queue[prevIdx];
-    player.activateSongWithSound(prevSong);
+    activateSongEngine(prevSong);
     recordRecentPlay(prevSong);
     setCurrentSong(prevSong);
-  }, [currentSong, queue, player, recordRecentPlay]);
+  }, [currentSong, queue, activePlayer, activateSongEngine, recordRecentPlay]);
 
   const handleNextTrackManual = useCallback(() => {
     const idx = currentSong ? queue.findIndex((item) => item.id === currentSong.id) : -1;
@@ -436,22 +545,47 @@ export default function App() {
       const nextIdx = idx + 1 >= queue.length ? 0 : idx + 1;
       target = queue[nextIdx];
     }
-    player.activateSongWithSound(target);
+    activateSongEngine(target);
     recordRecentPlay(target);
     setCurrentSong(target);
-  }, [currentSong, queue, shuffle, player, recordRecentPlay]);
+  }, [currentSong, queue, shuffle, activateSongEngine, recordRecentPlay]);
 
   useMediaSession({
     currentSong,
-    isPlaying: player.isPlaying,
-    currentTime: player.currentTime,
-    duration: player.duration,
-    onPlay: player.play,
-    onPause: player.pause,
+    isPlaying: activePlayer.isPlaying,
+    currentTime: activePlayer.currentTime,
+    duration: activePlayer.duration,
+    onPlay: activePlayer.play,
+    onPause: activePlayer.pause,
     onPrev: handlePrevTrack,
     onNext: handleNextTrackManual,
-    onSeek: player.seekTo,
+    onSeek: activePlayer.seekTo,
   });
+
+  const handleImportLocalSongs = useCallback(async (files: FileList): Promise<number> => {
+    const added = await importLocalAudioFiles(files);
+    if (added.length > 0) {
+      setLocalSongs((prev) => [...added, ...prev]);
+    }
+    return added.length;
+  }, []);
+
+  const handleDeleteLocalSong = useCallback(
+    async (songId: string) => {
+      await deleteLocalSong(songId);
+      setLocalSongs((prev) => prev.filter((s) => s.id !== songId));
+      setLikedSongs((prev) => prev.filter((s) => s.id !== songId));
+      setRecentSongs((prev) => prev.filter((s) => s.id !== songId));
+      setPlaylists((prev) =>
+        prev.map((pl) => ({ ...pl, songIds: pl.songIds.filter((id) => id !== songId) }))
+      );
+      if (currentSong?.id === songId) {
+        localPlayer.pause();
+        setCurrentSong(null);
+      }
+    },
+    [currentSong?.id, localPlayer]
+  );
 
   const handleToggleLike = useCallback(
     (song: Song) => {
@@ -585,14 +719,20 @@ export default function App() {
         : 'animate-fade-in';
 
   const progress =
-    player.duration > 0 ? Math.min(1, player.currentTime / player.duration) : 0;
+    activePlayer.duration > 0 ? Math.min(1, activePlayer.currentTime / activePlayer.duration) : 0;
 
   return (
     <div className="relative min-h-full w-full overflow-x-hidden bg-[#06090f]">
-      {/* Persistent YouTube IFrame Player mount */}
+      {/* Single persistent YouTube IFrame Player mount */}
       <div
-        ref={player.containerRef}
+        ref={ytPlayer.containerRef}
         className="pointer-events-none fixed bottom-0 left-0 z-0 h-[200px] w-[200px] overflow-hidden opacity-[0.001]"
+        aria-hidden="true"
+      />
+      {/* Persistent muted preloader container to warm up the next song */}
+      <div
+        ref={ytPlayer.preloadContainerRef}
+        className="pointer-events-none fixed bottom-0 right-0 z-0 h-[120px] w-[120px] overflow-hidden opacity-[0.001]"
         aria-hidden="true"
       />
 
@@ -621,7 +761,7 @@ export default function App() {
               settings={settings}
               effectiveAccentColor={effectiveAccentColor}
               currentSong={currentSong}
-              isPlaying={player.isPlaying}
+              isPlaying={activePlayer.isPlaying}
               onUpdate={handleUpdateSettings}
               onApplyTheme={handleApplyThemePreset}
               onReset={handleResetSettings}
@@ -630,7 +770,7 @@ export default function App() {
           ) : showEqualizer ? (
             <EqualizerView
               equalizer={settings.equalizer}
-              isPlaying={player.isPlaying}
+              isPlaying={activePlayer.isPlaying}
               onChange={handleUpdateEqualizer}
               onClose={() => setShowEqualizer(false)}
             />
@@ -638,7 +778,7 @@ export default function App() {
             <MoodPlaylistScreen
               mood={activeMood}
               currentSong={currentSong}
-              isPlaying={player.isPlaying}
+              isPlaying={activePlayer.isPlaying}
               likedSongIds={likedSongIds}
               onBack={() => setActiveMood(null)}
               onPlaySong={handlePlayOrToggleSong}
@@ -653,13 +793,27 @@ export default function App() {
                   sections={homeSections}
                   isLoadingSections={isReloadingHome}
                   currentSong={currentSong}
-                  isPlaying={player.isPlaying}
+                  isPlaying={activePlayer.isPlaying}
                   likedSongIds={likedSongIds}
                   recentSongs={recentSongs}
                   userName={settings.userName}
                   profilePhoto={settings.profilePhoto}
                   greetingStyle={settings.greetingStyle}
                   transitionClass={transitionClass}
+                  homeSections={settings.homeSections}
+                  homeCardStyle={settings.homeCardStyle}
+                  homeCardScale={settings.homeCardScale}
+                  appDisplayName={settings.appDisplayName}
+                  logoStyle={settings.logoStyle}
+                  logoSize={settings.logoSize}
+                  logoAnimation={settings.logoAnimation}
+                  logoGlowColor={settings.logoGlowColor || effectiveAccentColor}
+                  profileFrame={settings.profileFrame}
+                  profileBanner={settings.profileBanner}
+                  userNameFont={settings.userNameFont}
+                  userNameColor={settings.userNameColor}
+                  seasonalTheme={settings.seasonalTheme}
+                  totalSongsPlayed={settings.totalSongsPlayed}
                   onPlaySong={handlePlayOrToggleSong}
                   onToggleLike={handleToggleLike}
                   onOpenPlaylistPicker={(song) => setPickerSong(song)}
@@ -674,7 +828,7 @@ export default function App() {
                   initialQuery={searchSeed}
                   onClearInitialQuery={() => setSearchSeed('')}
                   currentSong={currentSong}
-                  isPlaying={player.isPlaying}
+                  isPlaying={activePlayer.isPlaying}
                   likedSongIds={likedSongIds}
                   onPlaySong={handlePlayOrToggleSong}
                   onToggleLike={handleToggleLike}
@@ -686,15 +840,18 @@ export default function App() {
                 <LibraryScreen
                   likedSongs={likedSongs}
                   playlists={playlists}
+                  localSongs={localSongs}
                   allKnownSongs={allKnownSongs}
                   currentSong={currentSong}
-                  isPlaying={player.isPlaying}
+                  isPlaying={activePlayer.isPlaying}
                   onPlaySong={handlePlayOrToggleSong}
                   onToggleLike={handleToggleLike}
                   onCreatePlaylist={handleCreatePlaylist}
                   onDeletePlaylist={handleDeletePlaylist}
                   onRemoveSongFromPlaylist={handleRemoveSongFromPlaylist}
                   onOpenPlaylistPicker={(song) => setPickerSong(song)}
+                  onImportLocalSongs={handleImportLocalSongs}
+                  onDeleteLocalSong={handleDeleteLocalSong}
                 />
               )}
 
@@ -722,11 +879,11 @@ export default function App() {
       {currentSong && !fullPlayerOpen && (
         <MiniPlayer
           song={currentSong}
-          isPlaying={player.isPlaying}
+          isPlaying={activePlayer.isPlaying}
           progress={progress}
           miniStyle={settings.miniPlayerStyle}
           onOpen={() => setFullPlayerOpen(true)}
-          onTogglePlay={player.togglePlay}
+          onTogglePlay={activePlayer.togglePlay}
           onNext={handleNextTrackManual}
         />
       )}
@@ -744,34 +901,42 @@ export default function App() {
         <FullPlayer
           song={currentSong}
           queue={queue}
-          isPlaying={player.isPlaying}
-          currentTime={player.currentTime}
-          duration={player.duration}
+          isPlaying={activePlayer.isPlaying}
+          currentTime={activePlayer.currentTime}
+          duration={activePlayer.duration}
           shuffle={shuffle}
           repeat={repeat}
           isLiked={likedSongIds.includes(currentSong.id)}
           playerStyle={settings.playerStyle}
           visualizerStyle={settings.visualizerStyle}
-          volume={player.volume}
-          isMuted={player.isMuted}
+          volume={activePlayer.volume}
+          isMuted={activePlayer.isMuted}
           sleepTimer={sleepTimer}
           sleepRemainingSec={sleepRemainingSec}
+          lyricsFontSize={settings.lyricsFontSize}
+          lyricsColor={settings.lyricsColor}
+          lyricsHighlightColor={settings.lyricsHighlightColor}
+          lyricsHighlightStyle={settings.lyricsHighlightStyle}
+          lyricsAlign={settings.lyricsAlign}
+          playButtonShape={settings.playButtonShape}
+          playButtonSize={settings.playButtonSize}
+          progressBarStyle={settings.progressBarStyle}
           onClose={() => setFullPlayerOpen(false)}
-          onTogglePlay={player.togglePlay}
+          onTogglePlay={activePlayer.togglePlay}
           onPrev={handlePrevTrack}
           onNext={handleNextTrackManual}
-          onSeek={player.seekTo}
+          onSeek={activePlayer.seekTo}
           onToggleShuffle={() => setShuffle((prev) => !prev)}
           onCycleRepeat={handleCycleRepeat}
           onToggleLike={() => handleToggleLike(currentSong)}
           onOpenPlaylistPicker={() => setPickerSong(currentSong)}
           onSelectFromQueue={(song) => {
-            player.activateSongWithSound(song);
+            activateSongEngine(song);
             recordRecentPlay(song);
             setCurrentSong(song);
           }}
-          onVolumeChange={player.setVolume}
-          onToggleMute={player.toggleMute}
+          onVolumeChange={activePlayer.setVolume}
+          onToggleMute={activePlayer.toggleMute}
           onSelectSleepTimer={handleSelectSleepTimer}
           onChangePlayerStyle={(style) => handleUpdateSettings({ playerStyle: style })}
           onOpenEqualizer={() => setShowEqualizer(true)}
@@ -787,17 +952,56 @@ export default function App() {
         onCreatePlaylistWithSong={handleCreatePlaylistWithSong}
       />
 
-      {/* Custom brief splash screen */}
+      {/* Custom 2-second splash screen following active theme */}
       {showSplash && (
         <div
-          className="animate-splash pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#060a12]"
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center overflow-hidden"
+          style={{
+            background: activeSeasonal
+              ? activeSeasonal.gradient
+              : getThemePreset(settings.themePreset).gradient,
+          }}
           aria-hidden="true"
         >
-          <div className="flex flex-col items-center gap-4">
-            <GlassLogo size={68} isPlaying />
-            <p className="font-display text-2xl font-bold tracking-tight text-white">
-              {settings.splashText || 'EchoGlass'}
-            </p>
+          <div
+            className={`relative flex flex-col items-center gap-5 ${
+              settings.splashAnimation === 'zoom-in'
+                ? 'animate-splash-zoom'
+                : 'animate-splash-fade'
+            }`}
+          >
+            {settings.splashAnimation === 'wave-ripple' && (
+              <>
+                <span
+                  className="animate-splash-ripple absolute top-0 h-24 w-24 rounded-full border-2"
+                  style={{ borderColor: settings.logoGlowColor || effectiveAccentColor }}
+                />
+                <span
+                  className="animate-splash-ripple absolute top-0 h-24 w-24 rounded-full border"
+                  style={{
+                    borderColor: effectiveAccentColor,
+                    animationDelay: '0.5s',
+                  }}
+                />
+              </>
+            )}
+            <GlassLogo
+              size={88}
+              isPlaying
+              logoStyle={settings.logoStyle}
+              logoAnimation={settings.logoAnimation}
+              glowColor={settings.logoGlowColor || effectiveAccentColor}
+            />
+            <div className="text-center">
+              <p className="font-display text-2xl font-bold tracking-tight text-white">
+                {settings.splashText || settings.appDisplayName || 'EchoGlass'}
+              </p>
+              {settings.userName.trim() && (
+                <p className="mt-1 text-sm font-medium text-white/80">
+                  Welcome, {settings.userName.trim()}
+                </p>
+              )}
+            </div>
           </div>
         </div>
       )}
