@@ -1,5 +1,6 @@
 import { Pause, Play, SkipForward } from 'lucide-react';
-import type { MiniPlayerStyle, Song } from '../types';
+import type { MiniPlayerStyle, Song, SongChangeAnimation } from '../types';
+import { getSongChangeAnimationClass } from '../utils/haptics';
 import { Artwork } from './Artwork';
 
 interface MiniPlayerProps {
@@ -7,6 +8,8 @@ interface MiniPlayerProps {
   isPlaying: boolean;
   progress: number; // 0 to 1
   miniStyle?: MiniPlayerStyle;
+  songChangeAnimation?: SongChangeAnimation;
+  songChangeDirection?: 'next' | 'prev';
   onOpen: () => void;
   onTogglePlay: () => void;
   onNext: () => void;
@@ -17,11 +20,14 @@ export function MiniPlayer({
   isPlaying,
   progress,
   miniStyle = 'floating-glass',
+  songChangeAnimation = 'slide',
+  songChangeDirection = 'next',
   onOpen,
   onTogglePlay,
   onNext,
 }: MiniPlayerProps) {
   const pct = Math.max(0, Math.min(100, progress * 100));
+  const animClass = getSongChangeAnimationClass(songChangeAnimation, songChangeDirection);
 
   if (miniStyle === 'circle-bubble') {
     return (
@@ -39,13 +45,17 @@ export function MiniPlayer({
                 : undefined,
             }}
           >
-            <div className={`h-full w-full overflow-hidden rounded-full ${isPlaying ? 'animate-vinyl' : 'animate-vinyl-paused'}`}>
-              <Artwork
-                src={song.thumbnail}
-                fallbackSrc={song.fallbackCover}
-                alt={song.title}
-                className="h-full w-full rounded-full"
-              />
+            <div key={song.id} className={`h-full w-full ${animClass}`}>
+              <div
+                className={`h-full w-full overflow-hidden rounded-full ${isPlaying ? 'animate-vinyl' : 'animate-vinyl-paused'}`}
+              >
+                <Artwork
+                  src={song.thumbnail}
+                  fallbackSrc={song.fallbackCover}
+                  alt={song.title}
+                  className="h-full w-full rounded-full"
+                />
+              </div>
             </div>
           </button>
 
@@ -74,20 +84,22 @@ export function MiniPlayer({
             <button
               type="button"
               onClick={onOpen}
-              className="flex min-w-0 flex-1 items-center gap-3 text-left"
+              className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden text-left"
               aria-label={`Open player for ${song.title}`}
             >
-              <Artwork
-                src={song.thumbnail}
-                fallbackSrc={song.fallbackCover}
-                alt={song.title}
-                className="h-10 w-10 shrink-0 rounded-xl"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="glass-text-primary truncate text-[13px] font-semibold leading-tight">
-                  {song.title}
-                </p>
-                <p className="glass-text-secondary truncate text-[11px]">{song.artist}</p>
+              <div key={song.id} className={`flex min-w-0 flex-1 items-center gap-3 ${animClass}`}>
+                <Artwork
+                  src={song.thumbnail}
+                  fallbackSrc={song.fallbackCover}
+                  alt={song.title}
+                  className="h-10 w-10 shrink-0 rounded-xl"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="glass-text-primary truncate text-[13px] font-semibold leading-tight">
+                    {song.title}
+                  </p>
+                  <p className="glass-text-secondary truncate text-[11px]">{song.artist}</p>
+                </div>
               </div>
             </button>
 
@@ -131,22 +143,24 @@ export function MiniPlayer({
           <button
             type="button"
             onClick={onOpen}
-            className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none"
+            className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden text-left focus-visible:outline-none"
             aria-label={`Open player for ${song.title}`}
           >
-            <Artwork
-              src={song.thumbnail}
-              fallbackSrc={song.fallbackCover}
-              alt={song.title}
-              className="h-11 w-11 shrink-0 rounded-[16px] shadow-md"
-            />
-            <div className="min-w-0 flex-1">
-              <p className="glass-text-primary truncate text-[13.5px] font-semibold leading-tight">
-                {song.title}
-              </p>
-              <p className="glass-text-secondary mt-0.5 truncate text-xs leading-tight">
-                {song.artist}
-              </p>
+            <div key={song.id} className={`flex min-w-0 flex-1 items-center gap-3 ${animClass}`}>
+              <Artwork
+                src={song.thumbnail}
+                fallbackSrc={song.fallbackCover}
+                alt={song.title}
+                className="h-11 w-11 shrink-0 rounded-[16px] shadow-md"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="glass-text-primary truncate text-[13.5px] font-semibold leading-tight">
+                  {song.title}
+                </p>
+                <p className="glass-text-secondary mt-0.5 truncate text-xs leading-tight">
+                  {song.artist}
+                </p>
+              </div>
             </div>
           </button>
 

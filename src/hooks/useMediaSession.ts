@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { Song } from '../types';
 
 interface UseMediaSessionOptions {
@@ -24,6 +24,12 @@ export function useMediaSession({
   onNext,
   onSeek,
 }: UseMediaSessionOptions) {
+  const handlersRef = useRef({ onPlay, onPause, onPrev, onNext, onSeek });
+  const timeRef = useRef({ currentTime, duration });
+
+  handlersRef.current = { onPlay, onPause, onPrev, onNext, onSeek };
+  timeRef.current = { currentTime, duration };
+
   // Update lock screen metadata when song changes
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
@@ -42,7 +48,7 @@ export function useMediaSession({
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentSong.title,
         artist: currentSong.artist,
-        album: 'EchoGlass',
+        album: currentSong.album || 'EchoGlass',
         artwork: [
           { src: currentSong.thumbnail, sizes: '480x360', type: 'image/jpeg' },
           { src: fallbackAbsolute, sizes: '512x512', type: 'image/jpeg' },
@@ -51,7 +57,7 @@ export function useMediaSession({
     } catch {
       // Some embedded browsers throw on MediaMetadata artwork options
     }
-  }, [currentSong]);
+  }, [currentSong?.id, currentSong?.title, currentSong?.artist, currentSong?.album, currentSong?.thumbnail, currentSong?.fallbackCover]);
 
   // Sync playback state
   useEffect(() => {
@@ -61,22 +67,22 @@ export function useMediaSession({
         ? 'playing'
         : 'paused'
       : 'none';
-  }, [currentSong, isPlaying]);
+  }, [currentSong?.id, isPlaying]);
 
-  // Wire lock screen & earphone hardware buttons
+  // Register lock screen & earphone hardware buttons ONCE using refs (prevents mobile stutter)
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
 
-    const actions: Array<[MediaSessionAction, MediaSessionActionHandler | null]> = [
-      ['play', () => onPlay()],
-      ['pause', () => onPause()],
-      ['previoustrack', () => onPrev()],
-      ['nexttrack', () => onNext()],
+    const actions: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
+      ['play', () => handlersRef.current.onPlay()],
+      ['pause', () => handlersRef.current.onPause()],
+      ['previoustrack', () => handlersRef.current.onPrev()],
+      ['nexttrack', () => handlersRef.current.onNext()],
       [
         'seekto',
         (details) => {
           if (typeof details.seekTime === 'number') {
-            onSeek(details.seekTime);
+            handlersRef.current.onSeek(details.seekTime);
           }
         },
       ],
@@ -84,14 +90,16 @@ export function useMediaSession({
         'seekbackward',
         (details) => {
           const offset = details.seekOffset ?? 10;
-          onSeek(Math.max(0, currentTime - offset));
+          handlersRef.current.onSeek(Math.max(0, timeRef.current.currentTime - offset));
         },
       ],
       [
         'seekforward',
         (details) => {
           const offset = details.seekOffset ?? 10;
-          onSeek(Math.min(duration || 200, currentTime + offset));
+          handlersRef.current.onSeek(
+            Math.min(timeRef.current.duration || 200, timeRef.current.currentTime + offset)
+          );
         },
       ],
     ];
@@ -113,9 +121,9 @@ export function useMediaSession({
         }
       }
     };
-  }, [onPlay, onPause, onPrev, onNext, onSeek, currentTime, duration]);
+  }, []);
 
-  // Keep lock screen progress scrubber in sync
+  // Keep lock screen progress scrubber in sync cleanly
   useEffect(() => {
     if (
       !('mediaSession' in navigator) ||
@@ -136,5 +144,5 @@ export function useMediaSession({
     } catch {
       // Ignore transient invalid position states
     }
-  }, [currentSong, currentTime, duration]);
+  }, [currentSong?.id, currentTime, duration]);
 }

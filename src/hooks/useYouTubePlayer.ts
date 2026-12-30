@@ -15,11 +15,12 @@ declare global {
             onReady?: () => void;
             onStateChange?: (event: { data: number }) => void;
             onPlaybackQualityChange?: (event: { data: string }) => void;
-            onError?: () => void;
+            onError?: (event: { data: number }) => void;
           };
         }
       ) => YTPlayerInstance;
       PlayerState: {
+        UNSTARTED: number;
         ENDED: number;
         PLAYING: number;
         PAUSED: number;
@@ -39,11 +40,6 @@ interface YTPlayerInstance {
       | string
       | { videoId: string; startSeconds?: number; suggestedQuality?: YTQuality }
   ) => void;
-  cueVideoById: (
-    idOrOptions:
-      | string
-      | { videoId: string; startSeconds?: number; suggestedQuality?: YTQuality }
-  ) => void;
   playVideo: () => void;
   pauseVideo: () => void;
   seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
@@ -54,15 +50,16 @@ interface YTPlayerInstance {
   mute: () => void;
   unMute: () => void;
   isMuted: () => boolean;
-  setPlaybackQuality?: (suggestedQuality: YTQuality) => void;
-  getAvailableQualityLevels?: () => string[];
   getPlayerState?: () => number;
   getIframe?: () => HTMLIFrameElement;
   destroy: () => void;
 }
 
-const STALL_TIMEOUT_MS = 5000;
+const STALL_TIMEOUT_MS = 12000;
+const SILENT_STALL_TIMEOUT_MS = 15000;
 const MAX_STALL_RETRIES = 3;
+const MAX_CONSECUTIVE_SKIP_ERRORS = 5;
+const PRELOAD_THUMB_AFTER_SECONDS = 8;
 
 let ytApiPromise: Promise<void> | null = null;
 
@@ -72,66 +69,84 @@ function loadYouTubeIframeApi(): Promise<void> {
 
   ytApiPromise = new Promise<void>((resolve, reject) => {
     const existing = document.getElementById('echoglass-yt-api');
-    if (!existing) {
-      const script = document.createElement('script');
-      script.id = 'echoglass-yt-api';
-      script.src = 'https://www.youtube.com/iframe_api';
-      script.async = true;
-      script.onerror = () => reject(new Error('Failed to load YouTube IFrame API'));
-      document.head.appendChild(script);
+    if (existing && !window.YT?.Player) {
+      existing.remove();
     }
+
+    const script = document.createElement('script');
+    script.id = 'echoglass-yt-api';
+    script.src = 'https://www.youtube.com/iframe_api';
+    script.async = true;
+
+    let settled = false;
+    const finishResolve = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const finishReject = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      // Clear cached promise so subsequent clicks can retry cleanly
+      ytApiPromise = null;
+      script.remove();
+      reject(err);
+    };
+
+    script.onerror = () => finishReject(new Error('Failed to load YouTube IFrame API'));
+    document.head.appendChild(script);
 
     const prevCallback = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       prevCallback?.();
-      resolve();
+      finishResolve();
     };
 
     window.setTimeout(() => {
-      if (!window.YT?.Player) {
-        reject(new Error('YouTube IFrame API timed out'));
+      if (window.YT?.Player) {
+        finishResolve();
+      } else {
+        finishReject(new Error('YouTube IFrame API timed out'));
       }
-    }, 6000);
+    }, 10000);
   });
 
   return ytApiPromise;
 }
 
-function applyIframePermissions(iframe: HTMLIFrameElement | null | undefined) {
-  if (!iframe) return;
-  iframe.setAttribute('allow', 'autoplay; encrypted-media');
+function applyIframePermissionsOnce(iframe: HTMLIFrameElement | null | undefined) {
+  if (!iframe || iframe.dataset.permsApplied === '1') return;
+  iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
   iframe.setAttribute('allowFullScreen', 'false');
+  iframe.dataset.permsApplied = '1';
 }
 
-function resolveTargetQuality(
-  player: YTPlayerInstance | null,
-  dataSaver: boolean
-): YTQuality {
-  if (!player) return dataSaver ? 'small' : 'medium';
-
-  try {
-    const levels = player.getAvailableQualityLevels?.() ?? [];
-    if (dataSaver) {
-      if (levels.includes('tiny')) return 'tiny';
-      if (levels.includes('small')) return 'small';
-      return 'small';
-    }
-    if (levels.includes('medium')) return 'medium';
-    if (levels.includes('small')) return 'small';
-    return 'medium';
-  } catch {
-    return dataSaver ? 'small' : 'medium';
-  }
+function getSuggestedQuality(dataSaver: boolean): YTQuality {
+  // Let YouTube's native ABR handle smooth switching when Data Saver is off;
+  // only hint 'small' on load when Data Saver is explicitly enabled.
+  return dataSaver ? 'small' : 'default';
 }
 
-function applyQuality(player: YTPlayerInstance | null, dataSaver: boolean) {
-  if (!player?.setPlaybackQuality) return;
-  try {
-    const target = resolveTargetQuality(player, dataSaver);
-    player.setPlaybackQuality(target);
-  } catch {
-    // Ignore transient YT API errors before metadata loads
+function getSafePlayerVars(): Record<string, string | number> {
+  const vars: Record<string, string | number> = {
+    autoplay: 0,
+    mute: 0,
+    playsinline: 1,
+    controls: 0,
+    disablekb: 1,
+    fs: 0,
+    modestbranding: 1,
+    rel: 0,
+    iv_load_policy: 3,
+    enablejsapi: 1,
+  };
+
+  // Only pass origin for standard http(s) origins (avoids Capacitor custom scheme mismatches)
+  const origin = window.location.origin;
+  if (origin && (origin.startsWith('https://') || origin.startsWith('http://'))) {
+    vars.origin = origin;
   }
+  return vars;
 }
 
 interface UseYouTubePlayerOptions {
@@ -139,6 +154,7 @@ interface UseYouTubePlayerOptions {
   nextSong?: Song | null;
   dataSaver?: boolean;
   onEnded: () => void;
+  onSkipUnplayable?: (song: Song, reason: string) => void;
 }
 
 export function useYouTubePlayer({
@@ -146,33 +162,39 @@ export function useYouTubePlayer({
   nextSong = null,
   dataSaver = true,
   onEnded,
+  onSkipUnplayable,
 }: UseYouTubePlayerOptions) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const preloadContainerRef = useRef<HTMLDivElement | null>(null);
 
-  // Single persistent primary player + single persistent muted preloader
+  // Single persistent YouTube player (no competing hidden preloader iframe)
   const playerRef = useRef<YTPlayerInstance | null>(null);
-  const preloadPlayerRef = useRef<YTPlayerInstance | null>(null);
 
   const ytReadyRef = useRef(false);
-  const preloadReadyRef = useRef(false);
   const ytActiveAudioRef = useRef(false);
   const userInitiatedRef = useRef(false);
   const pendingSongRef = useRef<Song | null>(null);
-  const pendingNextSongRef = useRef<Song | null>(null);
   const lastLoadedIdRef = useRef<string | null>(null);
-  const lastPreloadedIdRef = useRef<string | null>(null);
+  const preloadedThumbIdRef = useRef<string | null>(null);
 
   const onEndedRef = useRef(onEnded);
+  const onSkipUnplayableRef = useRef(onSkipUnplayable);
   const currentSongRef = useRef<Song | null>(currentSong);
+  const nextSongRef = useRef<Song | null>(nextSong);
   const dataSaverRef = useRef<boolean>(dataSaver);
 
-  // Buffering / stall recovery refs (resumes from exact stopped timestamp)
+  // Non-destructive buffering & recovery refs
   const bufferingTimerRef = useRef<number | null>(null);
   const lastGoodTimeRef = useRef<number>(0);
+  const lastUiTimeRef = useRef<number>(0);
   const lastProgressTickAtRef = useRef<number>(Date.now());
   const stallRetryCountRef = useRef<number>(0);
   const isRecoveringRef = useRef<boolean>(false);
+  const isBufferingRef = useRef<boolean>(false);
+  const consecutiveErrorsRef = useRef<number>(0);
+  const errorSkipTimerRef = useRef<number | null>(null);
+  const transientErrorRetriedForRef = useRef<string | null>(null);
+  const intendedPlayRef = useRef<boolean>(false);
+  const pausedByUserRef = useRef<boolean>(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -184,12 +206,16 @@ export function useYouTubePlayer({
   const volumeRef = useRef(volume);
   const isMutedRef = useRef(isMuted);
   const isPlayingRef = useRef(isPlaying);
+  const durationRef = useRef(duration);
 
   onEndedRef.current = onEnded;
+  onSkipUnplayableRef.current = onSkipUnplayable;
   currentSongRef.current = currentSong;
+  nextSongRef.current = nextSong;
   volumeRef.current = volume;
   isMutedRef.current = isMuted;
   isPlayingRef.current = isPlaying;
+  durationRef.current = duration;
   dataSaverRef.current = dataSaver;
 
   const clearBufferingWatchdog = useCallback(() => {
@@ -199,29 +225,58 @@ export function useYouTubePlayer({
     }
   }, []);
 
-  const ensureAudioAndQuality = useCallback((player: YTPlayerInstance | null) => {
+  const clearErrorSkipTimer = useCallback(() => {
+    if (errorSkipTimerRef.current !== null) {
+      window.clearTimeout(errorSkipTimerRef.current);
+      errorSkipTimerRef.current = null;
+    }
+  }, []);
+
+  const ensureAudioState = useCallback((player: YTPlayerInstance | null) => {
     if (!player) return;
     try {
-      applyIframePermissions(player.getIframe?.());
-      applyQuality(player, dataSaverRef.current);
       if (isMutedRef.current) {
-        player.mute();
+        if (!player.isMuted?.()) player.mute();
       } else {
-        player.unMute();
-        player.setVolume(volumeRef.current);
+        if (player.isMuted?.()) player.unMute();
+        const currentVol = player.getVolume?.();
+        if (!Number.isFinite(currentVol) || Math.abs(currentVol - volumeRef.current) > 2) {
+          player.setVolume(volumeRef.current);
+        }
       }
     } catch {
       // Ignore transient YT API errors before frame settles
     }
   }, []);
 
-  // Reloads the current track inside the SAME single player at the exact stuck timestamp
+  const preloadNextThumbnail = useCallback((song: Song | null) => {
+    if (!song?.thumbnail || preloadedThumbIdRef.current === song.id) return;
+    preloadedThumbIdRef.current = song.id;
+    const img = new Image();
+    img.referrerPolicy = 'no-referrer';
+    img.src = song.thumbnail;
+  }, []);
+
+  /**
+   * Calm, non-destructive stall recovery:
+   *  - Attempt 1: gentle playVideo() nudge (keeps downloaded buffer!)
+   *  - Attempt 2: reload at exact resumeAt timestamp (no mid-song setPlaybackQuality churn)
+   *  - Attempt 3: skip cleanly to the next playable track instead of staying stuck forever
+   */
   const recoverFromStall = useCallback(() => {
     const player = playerRef.current;
     const song = currentSongRef.current;
-    if (!ytReadyRef.current || !player || !song || !isPlayingRef.current) return;
+    if (
+      !ytReadyRef.current ||
+      !player ||
+      !song ||
+      !intendedPlayRef.current ||
+      pausedByUserRef.current ||
+      document.hidden
+    ) {
+      return;
+    }
     if (isRecoveringRef.current) return;
-    if (stallRetryCountRef.current >= MAX_STALL_RETRIES) return;
 
     let ytPos = 0;
     try {
@@ -232,44 +287,46 @@ export function useYouTubePlayer({
     }
 
     const resumeAt = Math.max(0, Math.max(ytPos, lastGoodTimeRef.current));
-    const quality = resolveTargetQuality(player, dataSaverRef.current);
-
+    const attempt = stallRetryCountRef.current + 1;
+    stallRetryCountRef.current = attempt;
     isRecoveringRef.current = true;
-    stallRetryCountRef.current += 1;
     lastProgressTickAtRef.current = Date.now();
+    clearBufferingWatchdog();
 
     try {
-      applyIframePermissions(player.getIframe?.());
-      player.loadVideoById({
-        videoId: song.id,
-        startSeconds: resumeAt,
-        suggestedQuality: quality,
-      });
-      applyQuality(player, dataSaverRef.current);
-      if (!isMutedRef.current) {
-        player.unMute();
-        player.setVolume(volumeRef.current);
+      if (attempt === 1) {
+        player.playVideo();
+      } else if (attempt === 2) {
+        player.loadVideoById({
+          videoId: song.id,
+          startSeconds: resumeAt,
+          suggestedQuality: getSuggestedQuality(dataSaverRef.current),
+        });
+        ensureAudioState(player);
+      } else if (attempt >= MAX_STALL_RETRIES) {
+        stallRetryCountRef.current = 0;
+        if (onSkipUnplayableRef.current) {
+          onSkipUnplayableRef.current(song, 'Connection stalled — skipping track');
+        } else {
+          onEndedRef.current();
+        }
       }
-      player.playVideo();
-
-      window.setTimeout(() => {
-        ensureAudioAndQuality(playerRef.current);
-      }, 250);
     } catch {
-      // Keep playing state for next poll retry
+      // Ignore transient bridge errors
     } finally {
       window.setTimeout(() => {
         isRecoveringRef.current = false;
-      }, 900);
+      }, 3000);
     }
-  }, [ensureAudioAndQuality]);
+  }, [clearBufferingWatchdog, ensureAudioState]);
 
   const scheduleBufferingWatchdog = useCallback(() => {
     clearBufferingWatchdog();
-    if (!isPlayingRef.current) return;
+    if (!intendedPlayRef.current || pausedByUserRef.current || document.hidden) return;
     bufferingTimerRef.current = window.setTimeout(() => {
       bufferingTimerRef.current = null;
-      if (!isPlayingRef.current || !ytReadyRef.current || !playerRef.current) return;
+      if (!intendedPlayRef.current || pausedByUserRef.current || document.hidden) return;
+      if (!ytReadyRef.current || !playerRef.current) return;
       try {
         const state = playerRef.current.getPlayerState?.();
         const BUFFERING = window.YT?.PlayerState?.BUFFERING ?? 3;
@@ -277,17 +334,19 @@ export function useYouTubePlayer({
           recoverFromStall();
         }
       } catch {
-        recoverFromStall();
+        // Never disrupt playback when state query fails
       }
     }, STALL_TIMEOUT_MS);
   }, [clearBufferingWatchdog, recoverFromStall]);
 
-  const loadAndPlaySongOnYT = useCallback(
+  const loadSongIntoPlayer = useCallback(
     (song: Song, fromUserGesture: boolean) => {
       if (fromUserGesture) {
         userInitiatedRef.current = true;
       }
       pendingSongRef.current = song;
+      intendedPlayRef.current = true;
+      pausedByUserRef.current = false;
 
       const player = playerRef.current;
       if (!ytReadyRef.current || !player) {
@@ -296,37 +355,21 @@ export function useYouTubePlayer({
 
       try {
         clearBufferingWatchdog();
+        clearErrorSkipTimer();
         stallRetryCountRef.current = 0;
         lastGoodTimeRef.current = 0;
+        lastUiTimeRef.current = 0;
         lastProgressTickAtRef.current = Date.now();
+        isBufferingRef.current = false;
+        isRecoveringRef.current = false;
 
-        applyIframePermissions(player.getIframe?.());
-        if (!isMutedRef.current) {
-          player.unMute();
-          player.setVolume(volumeRef.current);
-        }
-
-        const quality = resolveTargetQuality(player, dataSaverRef.current);
+        ensureAudioState(player);
         player.loadVideoById({
           videoId: song.id,
           startSeconds: 0,
-          suggestedQuality: quality,
+          suggestedQuality: getSuggestedQuality(dataSaverRef.current),
         });
-        applyQuality(player, dataSaverRef.current);
         lastLoadedIdRef.current = song.id;
-
-        if (userInitiatedRef.current) {
-          player.playVideo();
-        }
-
-        // Re-assert quality + unmute + volume once YouTube finishes reading track metadata
-        window.setTimeout(() => {
-          ensureAudioAndQuality(playerRef.current);
-        }, 180);
-        window.setTimeout(() => {
-          applyQuality(playerRef.current, dataSaverRef.current);
-        }, 900);
-
         setIsUsingFallbackClock(false);
         pendingSongRef.current = null;
         return true;
@@ -335,70 +378,125 @@ export function useYouTubePlayer({
         return false;
       }
     },
-    [clearBufferingWatchdog, ensureAudioAndQuality]
+    [clearBufferingWatchdog, clearErrorSkipTimer, ensureAudioState]
   );
 
-  const cueNextTrackOnPreloader = useCallback((song: Song | null) => {
-    pendingNextSongRef.current = song;
-    if (!song) return;
-
-    // Warm thumbnail cache immediately
-    if (song.thumbnail) {
-      const img = new Image();
-      img.referrerPolicy = 'no-referrer';
-      img.src = song.thumbnail;
-    }
-
-    const preloader = preloadPlayerRef.current;
-    if (!preloadReadyRef.current || !preloader) return;
-    if (lastPreloadedIdRef.current === song.id) return;
-
-    try {
-      const quality = resolveTargetQuality(preloader, dataSaverRef.current);
-      preloader.mute();
-      preloader.cueVideoById({
-        videoId: song.id,
-        startSeconds: 0,
-        suggestedQuality: quality,
-      });
-      applyQuality(preloader, dataSaverRef.current);
-      lastPreloadedIdRef.current = song.id;
-    } catch {
-      // Preloading is best-effort
-    }
-  }, []);
-
-  // Initialize SINGLE persistent primary player + SINGLE muted preloader once on mount
+  // Initialize SINGLE persistent YouTube IFrame Player once on mount
   useEffect(() => {
     let cancelled = false;
+
+    const handlePlayerError = (errorCode: number, song: Song | null) => {
+      clearBufferingWatchdog();
+      clearErrorSkipTimer();
+      ytActiveAudioRef.current = false;
+      isBufferingRef.current = false;
+
+      if (!song) return;
+
+      // Error 5 = transient HTML5 player glitch — retry once smoothly before skipping
+      if (errorCode === 5 && transientErrorRetriedForRef.current !== song.id) {
+        transientErrorRetriedForRef.current = song.id;
+        errorSkipTimerRef.current = window.setTimeout(() => {
+          if (
+            !cancelled &&
+            currentSongRef.current?.id === song.id &&
+            playerRef.current &&
+            ytReadyRef.current
+          ) {
+            try {
+              playerRef.current.loadVideoById({
+                videoId: song.id,
+                startSeconds: lastGoodTimeRef.current || 0,
+                suggestedQuality: getSuggestedQuality(dataSaverRef.current),
+              });
+            } catch {
+              // Fall through to skip on next error
+            }
+          }
+        }, 800);
+        return;
+      }
+
+      if (consecutiveErrorsRef.current < MAX_CONSECUTIVE_SKIP_ERRORS) {
+        consecutiveErrorsRef.current += 1;
+        const reason =
+          errorCode === 101 || errorCode === 150
+            ? 'Track unavailable for playback'
+            : errorCode === 100
+              ? 'Track removed or unavailable'
+              : 'Skipping unavailable track';
+
+        errorSkipTimerRef.current = window.setTimeout(() => {
+          if (cancelled || currentSongRef.current?.id !== song.id) return;
+          if (onSkipUnplayableRef.current) {
+            onSkipUnplayableRef.current(song, reason);
+          } else {
+            onEndedRef.current();
+          }
+        }, 450);
+      } else {
+        intendedPlayRef.current = false;
+        setIsUsingFallbackClock(true);
+        setIsPlaying(false);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        // Returning from background must never trigger a false stall reload
+        lastProgressTickAtRef.current = Date.now();
+        clearBufferingWatchdog();
+        if (intendedPlayRef.current && !pausedByUserRef.current && playerRef.current && ytReadyRef.current) {
+          try {
+            const state = playerRef.current.getPlayerState?.();
+            const BUFFERING = window.YT?.PlayerState?.BUFFERING ?? 3;
+            if (state === BUFFERING) {
+              scheduleBufferingWatchdog();
+            }
+          } catch {
+            // Ignore
+          }
+        }
+      }
+    };
+
+    const handleOnline = () => {
+      if (
+        intendedPlayRef.current &&
+        !pausedByUserRef.current &&
+        playerRef.current &&
+        ytReadyRef.current &&
+        currentSongRef.current
+      ) {
+        lastProgressTickAtRef.current = Date.now();
+        stallRetryCountRef.current = 0;
+        try {
+          const state = playerRef.current.getPlayerState?.();
+          const PLAYING = window.YT?.PlayerState?.PLAYING ?? 1;
+          if (state !== PLAYING) {
+            playerRef.current.playVideo();
+          }
+        } catch {
+          // Ignore
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', handleOnline);
 
     loadYouTubeIframeApi()
       .then(() => {
         if (cancelled || !containerRef.current || !window.YT?.Player) return;
 
-        // Primary audio player (created ONCE, never recreated per song)
         const mountEl = document.createElement('div');
         containerRef.current.innerHTML = '';
         containerRef.current.appendChild(mountEl);
 
-        const initialQuality: YTQuality = dataSaverRef.current ? 'small' : 'medium';
-
         const player = new window.YT.Player(mountEl, {
-          height: '200',
-          width: '200',
-          playerVars: {
-            autoplay: 0,
-            mute: 0,
-            playsinline: 1,
-            controls: 0,
-            disablekb: 1,
-            fs: 0,
-            modestbranding: 1,
-            rel: 0,
-            iv_load_policy: 3,
-            enablejsapi: 1,
-            origin: window.location.origin,
-          },
+          height: '240',
+          width: '240',
+          playerVars: getSafePlayerVars(),
           events: {
             onReady: () => {
               if (cancelled) return;
@@ -407,35 +505,26 @@ export function useYouTubePlayer({
 
               const iframe =
                 player.getIframe?.() ?? containerRef.current?.querySelector('iframe');
-              applyIframePermissions(iframe);
+              applyIframePermissionsOnce(iframe);
 
               try {
                 player.unMute();
-                player.setVolume(100);
-                applyQuality(player, dataSaverRef.current);
+                player.setVolume(volumeRef.current > 0 ? volumeRef.current : 100);
               } catch {
                 // Ignore
               }
-              volumeRef.current = 100;
-              isMutedRef.current = false;
-              setVolumeState(100);
-              setIsMuted(false);
               setIsUsingFallbackClock(false);
 
-              // Only play if the user explicitly clicked a song while API was loading
               const songToPlay = pendingSongRef.current || currentSongRef.current;
-              if (songToPlay && userInitiatedRef.current) {
+              if (songToPlay && userInitiatedRef.current && intendedPlayRef.current) {
                 try {
                   player.loadVideoById({
                     videoId: songToPlay.id,
                     startSeconds: 0,
-                    suggestedQuality: resolveTargetQuality(player, dataSaverRef.current),
+                    suggestedQuality: getSuggestedQuality(dataSaverRef.current),
                   });
                   lastLoadedIdRef.current = songToPlay.id;
-                  player.unMute();
-                  player.setVolume(100);
-                  applyQuality(player, dataSaverRef.current);
-                  player.playVideo();
+                  ensureAudioState(player);
                   pendingSongRef.current = null;
                 } catch {
                   setIsUsingFallbackClock(true);
@@ -448,37 +537,46 @@ export function useYouTubePlayer({
 
               if (event.data === PLAYING) {
                 clearBufferingWatchdog();
+                clearErrorSkipTimer();
+                isBufferingRef.current = false;
                 ytActiveAudioRef.current = true;
+                pausedByUserRef.current = false;
+                intendedPlayRef.current = true;
+                consecutiveErrorsRef.current = 0;
+                transientErrorRetriedForRef.current = null;
                 lastProgressTickAtRef.current = Date.now();
                 setIsUsingFallbackClock(false);
                 setIsPlaying(true);
-                ensureAudioAndQuality(player);
-                const ytDuration = player.getDuration();
-                if (ytDuration > 0) setDuration(ytDuration);
+                ensureAudioState(player);
+                try {
+                  const ytDuration = player.getDuration();
+                  if (Number.isFinite(ytDuration) && ytDuration > 0) {
+                    setDuration((prev) => (Math.abs(ytDuration - prev) > 0.5 ? ytDuration : prev));
+                  }
+                } catch {
+                  // Ignore
+                }
               } else if (event.data === BUFFERING) {
-                applyQuality(player, dataSaverRef.current);
-                if (isPlayingRef.current) {
+                isBufferingRef.current = true;
+                if (intendedPlayRef.current && !pausedByUserRef.current) {
                   scheduleBufferingWatchdog();
                 }
               } else if (event.data === CUED) {
-                applyQuality(player, dataSaverRef.current);
+                isBufferingRef.current = false;
               } else if (event.data === PAUSED) {
+                isBufferingRef.current = false;
                 clearBufferingWatchdog();
                 setIsPlaying(false);
               } else if (event.data === ENDED) {
+                isBufferingRef.current = false;
                 clearBufferingWatchdog();
                 stallRetryCountRef.current = 0;
+                consecutiveErrorsRef.current = 0;
                 onEndedRef.current();
               }
             },
-            onPlaybackQualityChange: () => {
-              // If YouTube automatically bumped quality upward, pull it back down immediately
-              applyQuality(player, dataSaverRef.current);
-            },
-            onError: () => {
-              clearBufferingWatchdog();
-              ytActiveAudioRef.current = false;
-              setIsUsingFallbackClock(true);
+            onError: (event) => {
+              handlePlayerError(event?.data ?? -1, currentSongRef.current);
             },
           },
         });
@@ -488,50 +586,8 @@ export function useYouTubePlayer({
         window.setTimeout(() => {
           const iframe =
             player.getIframe?.() ?? containerRef.current?.querySelector('iframe');
-          applyIframePermissions(iframe);
+          applyIframePermissionsOnce(iframe);
         }, 0);
-
-        // Lightweight hidden muted preloader player (warms next song metadata, never plays audio)
-        if (preloadContainerRef.current) {
-          const preloadEl = document.createElement('div');
-          preloadContainerRef.current.innerHTML = '';
-          preloadContainerRef.current.appendChild(preloadEl);
-
-          const preloader = new window.YT.Player(preloadEl, {
-            height: '120',
-            width: '120',
-            playerVars: {
-              autoplay: 0,
-              mute: 1,
-              playsinline: 1,
-              controls: 0,
-              disablekb: 1,
-              fs: 0,
-              rel: 0,
-              iv_load_policy: 3,
-              enablejsapi: 1,
-              origin: window.location.origin,
-            },
-            events: {
-              onReady: () => {
-                if (cancelled) return;
-                preloadReadyRef.current = true;
-                preloadPlayerRef.current = preloader;
-                try {
-                  preloader.mute();
-                  preloader.setPlaybackQuality?.(initialQuality);
-                } catch {
-                  // Ignore
-                }
-                if (pendingNextSongRef.current) {
-                  cueNextTrackOnPreloader(pendingNextSongRef.current);
-                }
-              },
-            },
-          });
-
-          preloadPlayerRef.current = preloader;
-        }
       })
       .catch(() => {
         if (!cancelled) {
@@ -542,101 +598,116 @@ export function useYouTubePlayer({
 
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', handleOnline);
       clearBufferingWatchdog();
+      clearErrorSkipTimer();
       try {
         playerRef.current?.destroy();
       } catch {
         // Ignore teardown issues
       }
-      try {
-        preloadPlayerRef.current?.destroy();
-      } catch {
-        // Ignore teardown issues
-      }
       playerRef.current = null;
-      preloadPlayerRef.current = null;
       ytReadyRef.current = false;
-      preloadReadyRef.current = false;
     };
-    // Empty dependency array guarantees ONE persistent player for the entire app session
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // Immediately enforce new quality when user toggles Data Saver in Settings
-  useEffect(() => {
-    if (ytReadyRef.current && playerRef.current) {
-      applyQuality(playerRef.current, dataSaver);
-    }
-    if (preloadReadyRef.current && preloadPlayerRef.current) {
-      applyQuality(preloadPlayerRef.current, dataSaver);
-    }
-  }, [dataSaver]);
 
   // Switch songs inside the SAME persistent player when currentSong changes
   useEffect(() => {
     if (!currentSong) {
       clearBufferingWatchdog();
+      clearErrorSkipTimer();
+      intendedPlayRef.current = false;
+      pausedByUserRef.current = false;
       setIsPlaying(false);
       setCurrentTime(0);
       setDuration(0);
       pendingSongRef.current = null;
       lastLoadedIdRef.current = null;
       lastGoodTimeRef.current = 0;
+      lastUiTimeRef.current = 0;
       stallRetryCountRef.current = 0;
+      isBufferingRef.current = false;
       return;
     }
 
     userInitiatedRef.current = true;
+    intendedPlayRef.current = true;
+    pausedByUserRef.current = false;
     setCurrentTime(0);
     setDuration(currentSong.duration || 200);
     setIsPlaying(true);
     lastGoodTimeRef.current = 0;
+    lastUiTimeRef.current = 0;
     lastProgressTickAtRef.current = Date.now();
     stallRetryCountRef.current = 0;
+    isBufferingRef.current = false;
 
-    // Avoid double-loading when activateSongWithSound already loaded this track inside the click gesture
     if (lastLoadedIdRef.current === currentSong.id && ytReadyRef.current) {
       return;
     }
 
     ytActiveAudioRef.current = false;
-    const loaded = loadAndPlaySongOnYT(currentSong, true);
-    if (!loaded) {
-      setIsUsingFallbackClock(true);
+    const loaded = loadSongIntoPlayer(currentSong, true);
+    if (!loaded && !ytReadyRef.current) {
+      setIsUsingFallbackClock(false);
     }
-  }, [currentSong?.id, clearBufferingWatchdog, loadAndPlaySongOnYT]);
+  }, [currentSong?.id, clearBufferingWatchdog, clearErrorSkipTimer, loadSongIntoPlayer]);
 
-  // Pre-cue next song in queue so track transitions start smoothly without stalling
+  // Smooth progress ticker + next-thumbnail prefetch + non-destructive silent stall safety net
   useEffect(() => {
-    if (!nextSong || nextSong.id === currentSong?.id) return;
-    cueNextTrackOnPreloader(nextSong);
-  }, [nextSong?.id, currentSong?.id, cueNextTrackOnPreloader]);
-
-  // Sync progress ticker + silent stall detection (if stuck >5s while playing, resume from exact position)
-  useEffect(() => {
-    if (!isPlaying || !currentSong) return;
+    if (!isPlaying || !currentSong?.id) return;
 
     const timer = window.setInterval(() => {
+      if (document.hidden) return;
+
       if (ytReadyRef.current && playerRef.current && ytActiveAudioRef.current) {
         try {
           const ytTime = playerRef.current.getCurrentTime();
           const ytDur = playerRef.current.getDuration();
+
           if (Number.isFinite(ytTime)) {
             if (ytTime > lastGoodTimeRef.current + 0.15) {
               lastGoodTimeRef.current = ytTime;
               lastProgressTickAtRef.current = Date.now();
               stallRetryCountRef.current = 0;
+              isBufferingRef.current = false;
               clearBufferingWatchdog();
-            } else if (Date.now() - lastProgressTickAtRef.current > STALL_TIMEOUT_MS + 300) {
-              // Silent stall safety net: resume from exact stopped timestamp
-              recoverFromStall();
+
+              if (
+                ytTime >= PRELOAD_THUMB_AFTER_SECONDS &&
+                nextSongRef.current &&
+                nextSongRef.current.id !== currentSongRef.current?.id
+              ) {
+                preloadNextThumbnail(nextSongRef.current);
+              }
+            } else if (
+              !isBufferingRef.current &&
+              !isRecoveringRef.current &&
+              intendedPlayRef.current &&
+              !pausedByUserRef.current &&
+              Date.now() - lastProgressTickAtRef.current > SILENT_STALL_TIMEOUT_MS
+            ) {
+              const state = playerRef.current.getPlayerState?.();
+              const PAUSED = window.YT?.PlayerState?.PAUSED ?? 2;
+              if (state !== PAUSED) {
+                recoverFromStall();
+              }
             }
-            setCurrentTime(ytTime);
+
+            if (Math.abs(ytTime - lastUiTimeRef.current) >= 0.25) {
+              lastUiTimeRef.current = ytTime;
+              setCurrentTime(ytTime);
+            }
           }
-          if (Number.isFinite(ytDur) && ytDur > 0) setDuration(ytDur);
+
+          if (Number.isFinite(ytDur) && ytDur > 0 && Math.abs(ytDur - durationRef.current) > 0.5) {
+            setDuration(ytDur);
+          }
           return;
         } catch {
-          // Fall through to local clock
+          // Ignore transient bridge errors
         }
       }
 
@@ -644,7 +715,7 @@ export function useYouTubePlayer({
 
       setCurrentTime((prev) => {
         const next = prev + 0.5;
-        const limit = duration || currentSong.duration || 200;
+        const limit = durationRef.current || currentSongRef.current?.duration || 200;
         if (next >= limit) {
           window.setTimeout(() => onEndedRef.current(), 0);
           return 0;
@@ -654,12 +725,21 @@ export function useYouTubePlayer({
     }, 500);
 
     return () => window.clearInterval(timer);
-  }, [isPlaying, currentSong, duration, isUsingFallbackClock, clearBufferingWatchdog, recoverFromStall]);
+  }, [
+    isPlaying,
+    currentSong?.id,
+    isUsingFallbackClock,
+    clearBufferingWatchdog,
+    preloadNextThumbnail,
+    recoverFromStall,
+  ]);
 
-  // Called synchronously from song click handlers so browser allows unmuted audio
+  // Called synchronously from song click handlers so mobile browsers allow unmuted audio
   const activateSongWithSound = useCallback(
     (song: Song) => {
       userInitiatedRef.current = true;
+      intendedPlayRef.current = true;
+      pausedByUserRef.current = false;
       setIsMuted(false);
       isMutedRef.current = false;
       const targetVol = volumeRef.current > 0 ? volumeRef.current : 100;
@@ -667,59 +747,58 @@ export function useYouTubePlayer({
       volumeRef.current = targetVol;
 
       clearBufferingWatchdog();
+      clearErrorSkipTimer();
       stallRetryCountRef.current = 0;
+      consecutiveErrorsRef.current = 0;
+      transientErrorRetriedForRef.current = null;
       lastGoodTimeRef.current = 0;
+      lastUiTimeRef.current = 0;
       lastProgressTickAtRef.current = Date.now();
+      isBufferingRef.current = false;
+      isRecoveringRef.current = false;
 
       if (ytReadyRef.current && playerRef.current) {
         try {
-          applyIframePermissions(playerRef.current.getIframe?.());
-          playerRef.current.unMute();
-          playerRef.current.setVolume(100);
-          setVolumeState(100);
-          volumeRef.current = 100;
+          if (playerRef.current.isMuted?.()) playerRef.current.unMute();
+          const curVol = playerRef.current.getVolume?.();
+          if (!Number.isFinite(curVol) || Math.abs(curVol - targetVol) > 2) {
+            playerRef.current.setVolume(targetVol);
+          }
           lastLoadedIdRef.current = song.id;
           ytActiveAudioRef.current = false;
-          const quality = resolveTargetQuality(playerRef.current, dataSaverRef.current);
           playerRef.current.loadVideoById({
             videoId: song.id,
             startSeconds: 0,
-            suggestedQuality: quality,
+            suggestedQuality: getSuggestedQuality(dataSaverRef.current),
           });
-          applyQuality(playerRef.current, dataSaverRef.current);
-          playerRef.current.playVideo();
-          window.setTimeout(() => {
-            applyQuality(playerRef.current, dataSaverRef.current);
-          }, 250);
           setIsUsingFallbackClock(false);
         } catch {
           lastLoadedIdRef.current = null;
-          // Will retry via effect
         }
       } else {
         pendingSongRef.current = song;
       }
     },
-    [clearBufferingWatchdog]
+    [clearBufferingWatchdog, clearErrorSkipTimer]
   );
 
   const togglePlay = useCallback(() => {
-    if (!currentSong) return;
+    if (!currentSongRef.current) return;
     userInitiatedRef.current = true;
     setIsPlaying((prev) => {
       const next = !prev;
+      intendedPlayRef.current = next;
+      pausedByUserRef.current = !next;
       if (ytReadyRef.current && playerRef.current) {
         try {
           if (next) {
             lastProgressTickAtRef.current = Date.now();
-            if (!isMutedRef.current) {
-              playerRef.current.unMute();
-              playerRef.current.setVolume(volumeRef.current);
-            }
-            applyQuality(playerRef.current, dataSaverRef.current);
+            stallRetryCountRef.current = 0;
+            ensureAudioState(playerRef.current);
             playerRef.current.playVideo();
           } else {
             clearBufferingWatchdog();
+            isBufferingRef.current = false;
             playerRef.current.pauseVideo();
           }
         } catch {
@@ -728,29 +807,32 @@ export function useYouTubePlayer({
       }
       return next;
     });
-  }, [currentSong, clearBufferingWatchdog]);
+  }, [clearBufferingWatchdog, ensureAudioState]);
 
   const play = useCallback(() => {
-    if (!currentSong) return;
+    if (!currentSongRef.current) return;
     userInitiatedRef.current = true;
+    intendedPlayRef.current = true;
+    pausedByUserRef.current = false;
     lastProgressTickAtRef.current = Date.now();
+    stallRetryCountRef.current = 0;
     setIsPlaying(true);
     if (ytReadyRef.current && playerRef.current) {
       try {
-        if (!isMutedRef.current) {
-          playerRef.current.unMute();
-          playerRef.current.setVolume(volumeRef.current);
-        }
-        applyQuality(playerRef.current, dataSaverRef.current);
+        ensureAudioState(playerRef.current);
         playerRef.current.playVideo();
       } catch {
         // Ignore
       }
     }
-  }, [currentSong]);
+  }, [ensureAudioState]);
 
   const pause = useCallback(() => {
     clearBufferingWatchdog();
+    clearErrorSkipTimer();
+    intendedPlayRef.current = false;
+    pausedByUserRef.current = true;
+    isBufferingRef.current = false;
     setIsPlaying(false);
     if (ytReadyRef.current && playerRef.current) {
       try {
@@ -759,26 +841,23 @@ export function useYouTubePlayer({
         // Ignore
       }
     }
-  }, [clearBufferingWatchdog]);
+  }, [clearBufferingWatchdog, clearErrorSkipTimer]);
 
-  const seekTo = useCallback(
-    (seconds: number) => {
-      const safe = Math.max(0, Math.min(seconds, duration || 200));
-      setCurrentTime(safe);
-      lastGoodTimeRef.current = safe;
-      lastProgressTickAtRef.current = Date.now();
-      stallRetryCountRef.current = 0;
-      if (ytReadyRef.current && playerRef.current) {
-        try {
-          playerRef.current.seekTo(safe, true);
-          applyQuality(playerRef.current, dataSaverRef.current);
-        } catch {
-          // Ignore
-        }
+  const seekTo = useCallback((seconds: number) => {
+    const safe = Math.max(0, Math.min(seconds, durationRef.current || 200));
+    setCurrentTime(safe);
+    lastGoodTimeRef.current = safe;
+    lastUiTimeRef.current = safe;
+    lastProgressTickAtRef.current = Date.now();
+    stallRetryCountRef.current = 0;
+    if (ytReadyRef.current && playerRef.current) {
+      try {
+        playerRef.current.seekTo(safe, true);
+      } catch {
+        // Ignore
       }
-    },
-    [duration]
-  );
+    }
+  }, []);
 
   const setVolume = useCallback((nextVolume: number) => {
     const clamped = Math.max(0, Math.min(100, Math.round(nextVolume)));
@@ -831,7 +910,6 @@ export function useYouTubePlayer({
 
   return {
     containerRef,
-    preloadContainerRef,
     isPlaying,
     currentTime,
     duration,

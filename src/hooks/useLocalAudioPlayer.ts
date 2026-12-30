@@ -19,6 +19,8 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(100);
   const [isMuted, setIsMuted] = useState(false);
+  const volumeRef = useRef(100);
+  const isMutedRef = useRef(false);
 
   // Initialize one persistent HTML5 Audio element for offline MP3 playback
   useEffect(() => {
@@ -39,12 +41,16 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
       setIsPlaying(false);
       onEndedRef.current();
     };
+    const handleError = () => {
+      setIsPlaying(false);
+    };
 
     audio.addEventListener('timeupdate', handleTime);
     audio.addEventListener('loadedmetadata', handleMeta);
     audio.addEventListener('play', handlePlay);
     audio.addEventListener('pause', handlePause);
     audio.addEventListener('ended', handleEnded);
+    audio.addEventListener('error', handleError);
 
     return () => {
       audio.pause();
@@ -53,6 +59,7 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
       audio.removeEventListener('play', handlePlay);
       audio.removeEventListener('pause', handlePause);
       audio.removeEventListener('ended', handleEnded);
+      audio.removeEventListener('error', handleError);
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);
         objectUrlRef.current = null;
@@ -98,6 +105,8 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
       const el = audioRef.current;
       el.src = url;
       el.currentTime = 0;
+      el.volume = volumeRef.current / 100;
+      el.muted = isMutedRef.current;
       el.play().catch(() => {
         setIsPlaying(false);
       });
@@ -141,8 +150,10 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
 
   const setVolume = useCallback((nextVolume: number) => {
     const clamped = Math.max(0, Math.min(100, Math.round(nextVolume)));
+    volumeRef.current = clamped;
     setVolumeState(clamped);
     const shouldMute = clamped === 0;
+    isMutedRef.current = shouldMute;
     setIsMuted(shouldMute);
     if (audioRef.current) {
       audioRef.current.volume = clamped / 100;
@@ -153,10 +164,12 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
   const toggleMute = useCallback(() => {
     setIsMuted((prev) => {
       const next = !prev;
+      isMutedRef.current = next;
       if (audioRef.current) {
         audioRef.current.muted = next;
         if (!next && audioRef.current.volume === 0) {
           audioRef.current.volume = 1;
+          volumeRef.current = 100;
           setVolumeState(100);
         }
       }

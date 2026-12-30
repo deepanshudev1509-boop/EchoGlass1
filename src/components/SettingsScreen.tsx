@@ -1,14 +1,18 @@
 import {
   CheckCircle2,
   ChevronRight,
+  Download,
   Eye,
   EyeOff,
+  Heart,
   History,
   ImagePlus,
   KeyRound,
   Loader2,
   Moon,
+  Music2,
   Palette,
+  Radio,
   RotateCcw,
   Sliders,
   Sparkles,
@@ -17,9 +21,9 @@ import {
   Wifi,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { ACCENT_PRESETS, EQ_PRESETS, STORAGE_KEYS, YOUTUBE_API_KEY } from '../config';
+import { ACCENT_PRESETS, APP_VERSION, EQ_PRESETS, STORAGE_KEYS, YOUTUBE_API_KEY } from '../config';
 import { testYouTubeApiKey } from '../services/youtube';
-import type { AppSettings, PlayerStyle } from '../types';
+import type { AppSettings, MusicSource, PlayerStyle } from '../types';
 
 interface SettingsScreenProps {
   settings: AppSettings;
@@ -31,6 +35,9 @@ interface SettingsScreenProps {
   onOpenEqualizer: () => void;
   onClearHistory: () => void;
   onOpenCustomize: () => void;
+  onOpenSupport: () => void;
+  onCheckForUpdates: () => Promise<'update' | 'force' | 'latest' | 'silent'>;
+  onMusicSourceChange: (source: MusicSource) => Promise<void>;
   onYouTubeKeySaved: (key: string) => Promise<void>;
   onYouTubeKeyRemoved: () => Promise<void>;
 }
@@ -96,12 +103,17 @@ export function SettingsScreen({
   onOpenEqualizer,
   onClearHistory,
   onOpenCustomize,
+  onOpenSupport,
+  onCheckForUpdates,
+  onMusicSourceChange,
   onYouTubeKeySaved,
   onYouTubeKeyRemoved,
 }: SettingsScreenProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [clearedNote, setClearedNote] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
 
   // YouTube API Key state
   const [apiKeyInput, setApiKeyInput] = useState<string>(() => readSavedYouTubeKey());
@@ -255,6 +267,102 @@ export function SettingsScreen({
         <ChevronRight className="glass-text-muted h-5 w-5 shrink-0" />
       </button>
 
+      {/* Support the Developer (voluntary UPI) */}
+      <button
+        type="button"
+        onClick={onOpenSupport}
+        className="liquid-glass flex w-full items-center justify-between gap-3 rounded-[28px] p-4 text-left transition-transform active:scale-[0.98]"
+      >
+        <div className="flex items-center gap-3">
+          <div
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl"
+            style={{
+              background: 'rgba(var(--accent-rgb), 0.18)',
+              color: 'var(--accent-color)',
+            }}
+          >
+            <Heart className="h-[18px] w-[18px] fill-current" />
+          </div>
+          <div>
+            <p className="font-display glass-text-primary text-[15px] font-semibold">
+              Support the Developer
+            </p>
+            <p className="glass-text-muted text-xs">
+              EchoGlass is free for everyone · Optional UPI support
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="glass-text-muted h-4 w-4 shrink-0" />
+      </button>
+
+      {/* Music Source toggle (YouTube Music / Standard) */}
+      <section className="liquid-glass space-y-3 rounded-[28px] p-4" aria-label="Music Source">
+        <div className="flex items-center gap-3">
+          <div
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl"
+            style={{
+              background: 'rgba(var(--accent-rgb), 0.18)',
+              color: 'var(--accent-color)',
+            }}
+          >
+            {settings.musicSource === 'ytmusic' ? (
+              <Music2 className="h-[18px] w-[18px]" />
+            ) : (
+              <Radio className="h-[18px] w-[18px]" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display glass-text-primary text-[15px] font-semibold">
+              Music Source
+            </h2>
+            <p className="glass-text-muted text-xs">
+              {settings.musicSource === 'ytmusic'
+                ? 'YouTube Music · No API quota required'
+                : 'Standard · Uses YouTube Data API keys'}
+            </p>
+          </div>
+        </div>
+
+        <div className="liquid-glass-subtle grid grid-cols-2 rounded-full p-1">
+          <button
+            type="button"
+            onClick={() => {
+              if (settings.musicSource !== 'ytmusic') {
+                onUpdate({ musicSource: 'ytmusic' });
+                void onMusicSourceChange('ytmusic');
+              }
+            }}
+            className="flex h-10 items-center justify-center gap-2 rounded-full text-xs font-semibold transition-all"
+            style={
+              settings.musicSource === 'ytmusic'
+                ? { backgroundColor: 'var(--accent-color)', color: '#061016' }
+                : { color: 'var(--text-secondary)' }
+            }
+          >
+            <Music2 className="h-3.5 w-3.5" />
+            <span>YouTube Music</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (settings.musicSource !== 'standard') {
+                onUpdate({ musicSource: 'standard' });
+                void onMusicSourceChange('standard');
+              }
+            }}
+            className="flex h-10 items-center justify-center gap-2 rounded-full text-xs font-semibold transition-all"
+            style={
+              settings.musicSource === 'standard'
+                ? { backgroundColor: 'var(--accent-color)', color: '#061016' }
+                : { color: 'var(--text-secondary)' }
+            }
+          >
+            <Radio className="h-3.5 w-3.5" />
+            <span>Standard</span>
+          </button>
+        </div>
+      </section>
+
       {/* YouTube API Key section */}
       <section className="liquid-glass space-y-3 rounded-[28px] p-4" aria-label="YouTube API Key">
         <div className="flex items-center gap-3">
@@ -273,10 +381,10 @@ export function SettingsScreen({
             </h2>
             <p className="glass-text-muted text-xs">
               {savedKeyExists
-                ? 'Saved on this device'
+                ? 'Saved on this device (comma-separate multiple keys for rotation)'
                 : YOUTUBE_API_KEY.trim()
                   ? 'Using key from src/config.ts'
-                  : 'Paste a YouTube Data API v3 key for live search'}
+                  : 'Optional fallback · Comma-separate keys for auto rotation'}
             </p>
           </div>
         </div>
@@ -531,8 +639,8 @@ export function SettingsScreen({
             </h2>
             <p className="glass-text-muted text-xs">
               {settings.dataSaver
-                ? 'ON · 144p ultra-low stream for smooth playback'
-                : 'OFF · 360p balanced audio stream'}
+                ? 'ON · Lower quality hint for smooth low-data playback'
+                : 'OFF · Auto adaptive quality for buffer-free playback'}
             </p>
           </div>
         </div>
@@ -758,6 +866,49 @@ export function SettingsScreen({
         </div>
       </section>
 
+      {/* Check for Updates */}
+      <section className="liquid-glass space-y-3 rounded-[28px] p-4" aria-label="App Updates">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl"
+              style={{
+                background: 'rgba(var(--accent-rgb), 0.18)',
+                color: 'var(--accent-color)',
+              }}
+            >
+              <Download className="h-[18px] w-[18px]" />
+            </div>
+            <div>
+              <h2 className="font-display glass-text-primary text-[15px] font-semibold">
+                App Updates
+              </h2>
+              <p className="glass-text-muted text-xs">
+                {updateMessage ?? `Installed: v${APP_VERSION}`}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={checkingUpdate}
+            onClick={async () => {
+              setCheckingUpdate(true);
+              setUpdateMessage(null);
+              const result = await onCheckForUpdates();
+              if (result === 'latest') {
+                setUpdateMessage('You are on the latest version.');
+              }
+              setCheckingUpdate(false);
+            }}
+            className="liquid-glass-button glass-text-primary flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold disabled:opacity-50"
+          >
+            {checkingUpdate ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+            <span>Check for Updates</span>
+          </button>
+        </div>
+      </section>
+
       {/* Reset to default */}
       <button
         type="button"
@@ -767,6 +918,11 @@ export function SettingsScreen({
         <RotateCcw className="h-4 w-4" />
         <span>Reset to default</span>
       </button>
+
+      {/* App version footer */}
+      <p className="glass-text-muted pt-1 pb-2 text-center text-xs font-medium tabular-nums">
+        EchoGlass v{APP_VERSION}
+      </p>
     </div>
   );
 }

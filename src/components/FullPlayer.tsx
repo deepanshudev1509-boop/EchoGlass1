@@ -33,8 +33,10 @@ import type {
   RepeatMode,
   SleepTimerOption,
   Song,
+  SongChangeAnimation,
   VisualizerStyle,
 } from '../types';
+import { getSongChangeAnimationClass } from '../utils/haptics';
 import { Artwork } from './Artwork';
 import { AudioVisualizer } from './AudioVisualizer';
 import { LyricsView } from './LyricsView';
@@ -63,6 +65,8 @@ interface FullPlayerProps {
   playButtonShape?: PlayButtonShape;
   playButtonSize?: number;
   progressBarStyle?: ProgressBarStyle;
+  songChangeAnimation?: SongChangeAnimation;
+  songChangeDirection?: 'next' | 'prev';
   onClose: () => void;
   onTogglePlay: () => void;
   onPrev: () => void;
@@ -121,6 +125,8 @@ export function FullPlayer({
   playButtonShape = 'circle',
   playButtonSize = 68,
   progressBarStyle = 'thin',
+  songChangeAnimation = 'slide',
+  songChangeDirection = 'next',
   onClose,
   onTogglePlay,
   onPrev,
@@ -208,6 +214,7 @@ export function FullPlayer({
         : null;
 
   const resolvedPlaySize = Math.max(54, Math.min(82, playButtonSize));
+  const songAnimClass = getSongChangeAnimationClass(songChangeAnimation, songChangeDirection);
   const playShapeClass =
     playButtonShape === 'rounded-square'
       ? 'rounded-[22px]'
@@ -228,7 +235,10 @@ export function FullPlayer({
             alt=""
             referrerPolicy="no-referrer"
             onError={(e) => {
-              (e.currentTarget as HTMLImageElement).src = song.fallbackCover;
+              const img = e.currentTarget as HTMLImageElement;
+              if (img.dataset.fallbackApplied === song.id) return;
+              img.dataset.fallbackApplied = song.id;
+              img.src = song.fallbackCover;
             }}
             className={`h-full w-full object-cover transition-all duration-700 ${
               playerStyle === 'full-cover'
@@ -282,7 +292,11 @@ export function FullPlayer({
           </div>
 
           {/* Centerpiece artwork adapted to Player Style */}
-          <div className="my-2 flex flex-1 flex-col items-center justify-center gap-3">
+          <div className="my-2 flex flex-1 flex-col items-center justify-center gap-3 overflow-hidden">
+            <div
+              key={`art-${song.id}`}
+              className={`flex w-full flex-col items-center justify-center ${songAnimClass}`}
+            >
             {playerStyle === 'big' && (
               <div className="w-full max-w-[290px]">
                 <Artwork
@@ -426,6 +440,7 @@ export function FullPlayer({
                 />
               </div>
             )}
+            </div>
 
             {playerStyle !== 'full-cover' && (
               <AudioVisualizer style={visualizerStyle} isPlaying={isPlaying} />
@@ -440,8 +455,8 @@ export function FullPlayer({
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-3 overflow-hidden">
+              <div key={`meta-${song.id}`} className={`min-w-0 flex-1 ${songAnimClass}`}>
                 <h2 className="font-display truncate text-[22px] font-bold leading-tight text-white">
                   {song.title}
                 </h2>

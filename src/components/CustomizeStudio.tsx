@@ -41,11 +41,18 @@ import type {
   ProgressBarStyle,
   SeasonalThemeId,
   Song,
+  SongChangeAnimation,
   SplashAnimation,
   ThemePresetId,
+  VibrationLevel,
   VisualizerStyle,
 } from '../types';
 import { buildGreeting } from '../utils/greeting';
+import {
+  getSongChangeAnimationClass,
+  isVibrationSupported,
+  triggerVibration,
+} from '../utils/haptics';
 import { compressImageFile } from '../utils/image';
 import { AudioVisualizer } from './AudioVisualizer';
 import { GlassLogo } from './GlassLogo';
@@ -79,7 +86,9 @@ type StudioSectionId =
   | 'profile'
   | 'splash'
   | 'icons'
-  | 'motion';
+  | 'motion'
+  | 'vibration'
+  | 'song-anim';
 
 const SECTION_KEYWORDS: Record<StudioSectionId, string> = {
   themes: 'theme preset liquid glass amoled neon sunset ocean purple rose forest golden',
@@ -100,6 +109,8 @@ const SECTION_KEYWORDS: Record<StudioSectionId, string> = {
   splash: 'splash screen toggle on off text animation zoom wave ripple fade glow',
   icons: 'icon pack style outline bold neon glow minimal thin size',
   motion: 'animation speed slow normal fast page transition fade slide zoom',
+  vibration: 'vibration haptic feedback off light medium strong test vibrate',
+  'song-anim': 'song change animation slide flip zoom fade cover preview',
 };
 
 const STUDIO_TABS: Array<{ id: 'all' | StudioSectionId; label: string }> = [
@@ -122,6 +133,8 @@ const STUDIO_TABS: Array<{ id: 'all' | StudioSectionId; label: string }> = [
   { id: 'splash', label: 'Splash' },
   { id: 'icons', label: 'Icons' },
   { id: 'motion', label: 'Motion' },
+  { id: 'vibration', label: 'Vibration' },
+  { id: 'song-anim', label: 'Song Anim' },
 ];
 
 export function getListeningLevel(count: number): { label: string; hint: string } {
@@ -190,9 +203,12 @@ export function CustomizeStudio({
   const [tab, setTab] = useState<'all' | StudioSectionId>('all');
   const [query, setQuery] = useState('');
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [previewTick, setPreviewTick] = useState(0);
+  const [previewDir, setPreviewDir] = useState<'next' | 'prev'>('next');
   const bgInputRef = useRef<HTMLInputElement | null>(null);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const bannerInputRef = useRef<HTMLInputElement | null>(null);
+  const canVibrate = isVibrationSupported();
 
   const q = query.trim().toLowerCase();
   const show = (id: StudioSectionId) => {
@@ -242,6 +258,7 @@ export function CustomizeStudio({
   };
 
   const handleSelectSeasonal = (id: SeasonalThemeId) => {
+    triggerVibration(settings.vibrationLevel);
     const theme = SEASONAL_THEMES.find((t) => t.id === id);
     if (!theme) {
       onUpdate({ seasonalTheme: 'none' });
@@ -1563,6 +1580,143 @@ export function CustomizeStudio({
                 {t}
               </button>
             ))}
+          </div>
+        </section>
+      )}
+
+      {/* 19. VIBRATION (HAPTIC FEEDBACK) — hidden silently if unsupported */}
+      {canVibrate && show('vibration') && (
+        <section className="liquid-glass space-y-3.5 p-4" aria-label="Vibration">
+          <div>
+            <h2 className="font-display glass-text-primary text-[15px] font-semibold">Vibration</h2>
+            <p className="glass-text-muted text-xs">
+              Haptic feedback for controls, tabs, saving songs, and themes
+            </p>
+          </div>
+          <div className="grid grid-cols-4 gap-2">
+            {(
+              [
+                { id: 'off', label: 'Off' },
+                { id: 'light', label: 'Light' },
+                { id: 'medium', label: 'Medium' },
+                { id: 'strong', label: 'Strong' },
+              ] as Array<{ id: VibrationLevel; label: string }>
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  onUpdate({ vibrationLevel: opt.id });
+                  if (opt.id !== 'off') triggerVibration(opt.id);
+                }}
+                className="h-10 rounded-2xl border text-xs font-semibold transition-transform active:scale-95"
+                style={{
+                  background:
+                    settings.vibrationLevel === opt.id
+                      ? 'var(--accent-gradient)'
+                      : 'rgba(255,255,255,0.06)',
+                  color: settings.vibrationLevel === opt.id ? '#061016' : 'var(--text-primary)',
+                  borderColor:
+                    settings.vibrationLevel === opt.id
+                      ? 'var(--accent-color)'
+                      : 'rgba(255,255,255,0.14)',
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => triggerVibration(settings.vibrationLevel === 'off' ? 'light' : settings.vibrationLevel)}
+            className="liquid-glass-button glass-text-primary flex h-10 w-full items-center justify-center rounded-full text-xs font-semibold"
+          >
+            Test Vibration
+          </button>
+        </section>
+      )}
+
+      {/* 20. SONG CHANGE ANIMATION */}
+      {show('song-anim') && (
+        <section className="liquid-glass space-y-3.5 p-4" aria-label="Song Change Animation">
+          <div>
+            <h2 className="font-display glass-text-primary text-[15px] font-semibold">
+              Song Change Animation
+            </h2>
+            <p className="glass-text-muted text-xs">
+              Applies to cover art, title, and artist in full & mini players
+            </p>
+          </div>
+          <div className="grid grid-cols-4 gap-2">
+            {(
+              [
+                { id: 'slide', label: 'Slide' },
+                { id: 'flip', label: 'Flip' },
+                { id: 'zoom', label: 'Zoom' },
+                { id: 'fade', label: 'Fade' },
+              ] as Array<{ id: SongChangeAnimation; label: string }>
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  onUpdate({ songChangeAnimation: opt.id });
+                  setPreviewDir((d) => (d === 'next' ? 'prev' : 'next'));
+                  setPreviewTick((t) => t + 1);
+                }}
+                className="h-10 rounded-2xl border text-xs font-semibold transition-transform active:scale-95"
+                style={{
+                  background:
+                    settings.songChangeAnimation === opt.id
+                      ? 'var(--accent-gradient)'
+                      : 'rgba(255,255,255,0.06)',
+                  color:
+                    settings.songChangeAnimation === opt.id ? '#061016' : 'var(--text-primary)',
+                  borderColor:
+                    settings.songChangeAnimation === opt.id
+                      ? 'var(--accent-color)'
+                      : 'rgba(255,255,255,0.14)',
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Live sample preview card */}
+          <div className="liquid-glass-subtle flex items-center justify-between gap-3 overflow-hidden rounded-2xl p-3">
+            <div
+              key={`preview-${previewTick}-${settings.songChangeAnimation}`}
+              className={`flex min-w-0 flex-1 items-center gap-3 ${getSongChangeAnimationClass(
+                settings.songChangeAnimation,
+                previewDir
+              )}`}
+            >
+              <img
+                src={currentSong?.thumbnail || DEFAULT_WALLPAPER}
+                alt="Sample cover"
+                referrerPolicy="no-referrer"
+                className="h-12 w-12 shrink-0 rounded-xl object-cover shadow-md"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="glass-text-primary truncate text-xs font-bold">
+                  {previewTick % 2 === 0 ? 'Midnight Echoes' : 'Neon Horizon'}
+                </p>
+                <p className="glass-text-muted truncate text-[11px]">
+                  {previewTick % 2 === 0 ? 'EchoGlass Mix' : 'Liquid Session'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setPreviewDir((d) => (d === 'next' ? 'prev' : 'next'));
+                setPreviewTick((t) => t + 1);
+              }}
+              className="accent-button h-9 shrink-0 rounded-full px-3.5 text-xs font-semibold"
+            >
+              Preview
+            </button>
           </div>
         </section>
       )}

@@ -25,6 +25,7 @@ import { GlassLogo } from './GlassLogo';
 interface HomeScreenProps {
   sections?: CatalogSection[];
   isLoadingSections?: boolean;
+  homeNotice?: string | null;
   currentSong: Song | null;
   isPlaying: boolean;
   likedSongIds: string[];
@@ -54,19 +55,23 @@ interface HomeScreenProps {
   onOpenSearchCategory: (query: string) => void;
   onOpenMood: (mood: MoodPlaylist) => void;
   onOpenCustomize: () => void;
+  onOpenSupport: () => void;
 }
 
 const SECTION_QUICK_QUERY: Record<SectionKey, string> = {
-  trending: 'Trending',
-  bollywood: 'Bollywood',
-  haryanvi: 'Haryanvi',
-  punjabi: 'Punjabi',
-  english: 'English',
+  new_releases: 'New Releases',
+  trending: 'Trending in India',
+  bollywood: 'Latest Hindi',
+  haryanvi: 'Latest Haryanvi song',
+  punjabi: 'New Punjabi song',
+  english: 'English hits',
+  phonk: 'Phonk',
 };
 
 export function HomeScreen({
   sections = CATALOG_SECTIONS,
   isLoadingSections = false,
+  homeNotice = null,
   currentSong,
   isPlaying,
   likedSongIds,
@@ -95,6 +100,7 @@ export function HomeScreen({
   onOpenSearchCategory,
   onOpenMood,
   onOpenCustomize,
+  onOpenSupport,
 }: HomeScreenProps) {
   const trending = sections[0] ?? CATALOG_SECTIONS[0];
   const featured = trending.songs[1] ?? trending.songs[0] ?? CATALOG_SECTIONS[0].songs[0];
@@ -443,9 +449,18 @@ export function HomeScreen({
               <Loader2
                 className="h-4 w-4 animate-spin"
                 style={{ color: 'var(--accent-color)' }}
-                aria-label="Refreshing Home songs from YouTube"
+                aria-label="Refreshing Home songs"
               />
             )}
+            <button
+              type="button"
+              onClick={onOpenSupport}
+              aria-label="Support the Developer"
+              title="Support the Developer"
+              className="liquid-glass-button flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+            >
+              <Heart className="h-4 w-4" style={{ color: 'var(--accent-color)' }} />
+            </button>
             <button
               type="button"
               onClick={onOpenCustomize}
@@ -457,6 +472,15 @@ export function HomeScreen({
           </div>
         </div>
       </header>
+
+      {homeNotice && (
+        <div
+          role="status"
+          className="liquid-glass-subtle glass-text-secondary -mt-3 inline-flex items-center rounded-full px-3 py-1 text-[11px] font-medium"
+        >
+          {homeNotice}
+        </div>
+      )}
 
       {/* Jump Back In quick picks */}
       <section aria-label="Jump Back In" className="space-y-3">

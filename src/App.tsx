@@ -17,6 +17,8 @@ import { MoodPlaylistScreen } from './components/MoodPlaylistScreen';
 import { PlaylistPickerSheet } from './components/PlaylistPickerSheet';
 import { SearchScreen } from './components/SearchScreen';
 import { SettingsScreen } from './components/SettingsScreen';
+import { SupportScreen } from './components/SupportScreen';
+import { UpdateModal } from './components/UpdateModal';
 import {
   DEFAULT_HOME_SECTIONS,
   DEFAULT_SETTINGS,
@@ -35,11 +37,18 @@ import {
   importLocalAudioFiles,
 } from './services/localSongs';
 import { fetchHomeSectionsFromYouTube } from './services/youtube';
+import { fetchHomeSectionsFromYTMusic } from './services/ytmusic';
+import {
+  checkForAppUpdate,
+  dismissUpdateFor24Hours,
+  type UpdateManifest,
+} from './services/updateCheck';
 import type {
   AppSettings,
   CatalogSection,
   EqSettings,
   MoodPlaylist,
+  MusicSource,
   Playlist,
   RepeatMode,
   SleepTimerOption,
@@ -48,6 +57,7 @@ import type {
   ThemePresetId,
 } from './types';
 import { extractSongAccentColor } from './utils/colorExtractor';
+import { triggerVibration } from './utils/haptics';
 
 function hexToRgb(hex: string): string {
   const cleaned = hex.replace('#', '');
@@ -75,11 +85,13 @@ export default function App() {
   const [activeMood, setActiveMood] = useState<MoodPlaylist | null>(null);
   const [showEqualizer, setShowEqualizer] = useState(false);
   const [showCustomize, setShowCustomize] = useState(false);
+  const [showSupport, setShowSupport] = useState(false);
   const [showSplash, setShowSplash] = useState(() => {
     const saved = loadJson<Partial<AppSettings>>(STORAGE_KEYS.settings, {});
     return saved.splashEnabled ?? DEFAULT_SETTINGS.splashEnabled;
   });
   const [homeSections, setHomeSections] = useState<CatalogSection[]>(CATALOG_SECTIONS);
+  const [homeNotice, setHomeNotice] = useState<string | null>(null);
   const [isReloadingHome, setIsReloadingHome] = useState(false);
 
   // Customization settings saved in localStorage (merges gracefully with older saved keys)
@@ -94,7 +106,10 @@ export default function App() {
     return {
       ...DEFAULT_SETTINGS,
       ...saved,
+      musicSource: saved.musicSource ?? DEFAULT_SETTINGS.musicSource,
       dataSaver: saved.dataSaver ?? DEFAULT_SETTINGS.dataSaver,
+      vibrationLevel: saved.vibrationLevel ?? DEFAULT_SETTINGS.vibrationLevel,
+      songChangeAnimation: saved.songChangeAnimation ?? DEFAULT_SETTINGS.songChangeAnimation,
       homeSections: [...savedSections, ...missingSections],
       equalizer: {
         ...DEFAULT_SETTINGS.equalizer,
@@ -126,7 +141,14 @@ export default function App() {
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<RepeatMode>('off');
   const [fullPlayerOpen, setFullPlayerOpen] = useState(false);
+  const [songChangeDirection, setSongChangeDirection] = useState<'next' | 'prev'>('next');
+  const [updatePrompt, setUpdatePrompt] = useState<{
+    manifest: UpdateManifest;
+    force: boolean;
+  } | null>(null);
   const [pickerSong, setPickerSong] = useState<Song | null>(null);
+  const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
+  const playbackNoticeTimerRef = useRef<number | null>(null);
 
   // Dynamic color extracted from playing song thumbnail
   const [dynamicAccent, setDynamicAccent] = useState<string | null>(null);
@@ -145,14 +167,34 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [showSplash]);
 
-  // Persist settings, likes, playlists, and recently played history
+  // Debounce settings persistence so song starts never block the main thread writing large images
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
-    } catch {
-      // Ignore quota errors on very large photos
-    }
+    const timer = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
+      } catch {
+        // Ignore quota errors on very large photos
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
   }, [settings]);
+
+  // Silent update check once per 24 hours on app open
+  useEffect(() => {
+    let active = true;
+    checkForAppUpdate({ manual: false }).then((result) => {
+      if (!active) return;
+      if ((result.status === 'update' || result.status === 'force') && result.manifest) {
+        setUpdatePrompt({
+          manifest: result.manifest,
+          force: result.status === 'force',
+        });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -273,28 +315,42 @@ export default function App() {
     }
   }, [settings, effectiveAccentColor, activeSeasonal]);
 
-  const reloadHomeFromYouTube = useCallback(async (overrideKey?: string) => {
-    const activeKey = (overrideKey ?? getActiveYouTubeApiKey()).trim();
-    if (!activeKey) {
-      setHomeSections(CATALOG_SECTIONS);
-      return;
-    }
+  const loadHomeForSource = useCallback(
+    async (source: MusicSource, options?: { overrideKey?: string; forceRefresh?: boolean }) => {
+      setIsReloadingHome(true);
+      if (source === 'ytmusic') {
+        const result = await fetchHomeSectionsFromYTMusic(options?.forceRefresh ?? false);
+        setHomeSections(result.sections.length > 0 ? result.sections : CATALOG_SECTIONS);
+        setHomeNotice(result.note ?? null);
+        setIsReloadingHome(false);
+        return;
+      }
 
-    setIsReloadingHome(true);
-    const result = await fetchHomeSectionsFromYouTube(activeKey);
-    if (result && result.sections.length > 0) {
-      setHomeSections(result.sections);
-    } else {
-      setHomeSections(CATALOG_SECTIONS);
-    }
-    setIsReloadingHome(false);
-  }, []);
+      const activeKey = (options?.overrideKey ?? getActiveYouTubeApiKey()).trim();
+      if (!activeKey) {
+        setHomeSections(CATALOG_SECTIONS);
+        setHomeNotice('Showing saved songs');
+        setIsReloadingHome(false);
+        return;
+      }
 
+      const result = await fetchHomeSectionsFromYouTube(options?.overrideKey);
+      if (result && result.sections.length > 0) {
+        setHomeSections(result.sections);
+        setHomeNotice(null);
+      } else {
+        setHomeSections(CATALOG_SECTIONS);
+        setHomeNotice('Showing saved songs');
+      }
+      setIsReloadingHome(false);
+    },
+    []
+  );
+
+  const initialSourceRef = useRef<MusicSource>(settings.musicSource);
   useEffect(() => {
-    if (getActiveYouTubeApiKey()) {
-      reloadHomeFromYouTube();
-    }
-  }, [reloadHomeFromYouTube]);
+    void loadHomeForSource(initialSourceRef.current);
+  }, [loadHomeForSource]);
 
   // Hydrate offline "Mere Gaane" MP3 list from IndexedDB on app start
   useEffect(() => {
@@ -395,8 +451,10 @@ export default function App() {
       seekTo: (_s: number) => {},
       play: () => {},
       pause: () => {},
+      togglePlay: () => {},
       setVolume: (_v: number) => {},
       volume: 100,
+      currentTime: 0,
     }),
     []
   );
@@ -420,6 +478,36 @@ export default function App() {
     return repeat === 'all' ? queue[0] ?? null : null;
   }, [currentSong, queue, repeat]);
 
+  const showPlaybackNotice = useCallback((message: string) => {
+    setPlaybackNotice(message);
+    if (playbackNoticeTimerRef.current !== null) {
+      window.clearTimeout(playbackNoticeTimerRef.current);
+    }
+    playbackNoticeTimerRef.current = window.setTimeout(() => {
+      setPlaybackNotice(null);
+      playbackNoticeTimerRef.current = null;
+    }, 3000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (playbackNoticeTimerRef.current !== null) {
+        window.clearTimeout(playbackNoticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleSkipUnplayable = useCallback(
+    (_song: Song, reason: string) => {
+      showPlaybackNotice(reason || 'Skipping unavailable track');
+      const outcome = playNextTrack(false);
+      if (outcome === 'stopped') {
+        playerActionsRef.pause();
+      }
+    },
+    [playNextTrack, playerActionsRef, showPlaybackNotice]
+  );
+
   const isLocalActive = Boolean(currentSong?.isLocal);
 
   const ytPlayer = useYouTubePlayer({
@@ -427,6 +515,7 @@ export default function App() {
     nextSong: nextQueueSong?.isLocal ? null : nextQueueSong,
     dataSaver: settings.dataSaver,
     onEnded: handleEnded,
+    onSkipUnplayable: handleSkipUnplayable,
   });
 
   const localPlayer = useLocalAudioPlayer({
@@ -439,8 +528,10 @@ export default function App() {
   playerActionsRef.seekTo = activePlayer.seekTo;
   playerActionsRef.play = activePlayer.play;
   playerActionsRef.pause = activePlayer.pause;
+  playerActionsRef.togglePlay = activePlayer.togglePlay;
   playerActionsRef.setVolume = activePlayer.setVolume;
   playerActionsRef.volume = activePlayer.volume;
+  playerActionsRef.currentTime = activePlayer.currentTime;
 
   // Sleep timer countdown with gentle fade-out over the last 4 seconds
   const handleSelectSleepTimer = useCallback(
@@ -485,6 +576,9 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, [sleepTimer, sleepRemainingSec !== null, playerActionsRef]);
 
+  const vibrationLevelRef = useRef(settings.vibrationLevel);
+  vibrationLevelRef.current = settings.vibrationLevel;
+
   const activateSongEngine = useCallback(
     (song: Song) => {
       if (song.isLocal) {
@@ -494,26 +588,35 @@ export default function App() {
         ytPlayer.activateSongWithSound(song);
       }
     },
-    [ytPlayer, localPlayer]
+    [ytPlayer.pause, ytPlayer.activateSongWithSound, localPlayer.pause]
   );
+
+  const handleTogglePlayWithHaptic = useCallback(() => {
+    triggerVibration(vibrationLevelRef.current);
+    playerActionsRef.togglePlay();
+  }, [playerActionsRef]);
 
   const handlePlayOrToggleSong = useCallback(
     (song: Song, nextQueue: Song[]) => {
+      triggerVibration(vibrationLevelRef.current);
       if (currentSong?.id === song.id) {
-        activePlayer.togglePlay();
+        playerActionsRef.togglePlay();
         return;
       }
+      setSongChangeDirection('next');
       activateSongEngine(song);
       handlePlaySong(song, nextQueue);
     },
-    [currentSong?.id, handlePlaySong, activePlayer, activateSongEngine]
+    [currentSong?.id, handlePlaySong, playerActionsRef, activateSongEngine]
   );
 
   const handleShufflePlayList = useCallback(
     (songs: Song[]) => {
       if (songs.length === 0) return;
+      triggerVibration(vibrationLevelRef.current);
       const shuffled = [...songs].sort(() => Math.random() - 0.5);
       setShuffle(true);
+      setSongChangeDirection('next');
       activateSongEngine(shuffled[0]);
       handlePlaySong(shuffled[0], shuffled);
     },
@@ -522,21 +625,24 @@ export default function App() {
 
   const handlePrevTrack = useCallback(() => {
     if (!currentSong || queue.length === 0) return;
-    if (activePlayer.currentTime > 3) {
-      activePlayer.seekTo(0);
+    triggerVibration(vibrationLevelRef.current);
+    if (playerActionsRef.currentTime > 3) {
+      playerActionsRef.seekTo(0);
       return;
     }
     const idx = queue.findIndex((item) => item.id === currentSong.id);
     const prevIdx = idx <= 0 ? queue.length - 1 : idx - 1;
     const prevSong = queue[prevIdx];
+    setSongChangeDirection('prev');
     activateSongEngine(prevSong);
     recordRecentPlay(prevSong);
     setCurrentSong(prevSong);
-  }, [currentSong, queue, activePlayer, activateSongEngine, recordRecentPlay]);
+  }, [currentSong, queue, playerActionsRef, activateSongEngine, recordRecentPlay]);
 
   const handleNextTrackManual = useCallback(() => {
     const idx = currentSong ? queue.findIndex((item) => item.id === currentSong.id) : -1;
     if (queue.length === 0) return;
+    triggerVibration(vibrationLevelRef.current);
     let target: Song;
     if (shuffle && queue.length > 1) {
       const candidates = queue.filter((item) => item.id !== currentSong?.id);
@@ -545,6 +651,7 @@ export default function App() {
       const nextIdx = idx + 1 >= queue.length ? 0 : idx + 1;
       target = queue[nextIdx];
     }
+    setSongChangeDirection('next');
     activateSongEngine(target);
     recordRecentPlay(target);
     setCurrentSong(target);
@@ -590,11 +697,14 @@ export default function App() {
   const handleToggleLike = useCallback(
     (song: Song) => {
       rememberSong(song);
-      setLikedSongs((prev) =>
-        prev.some((item) => item.id === song.id)
-          ? prev.filter((item) => item.id !== song.id)
-          : [song, ...prev]
-      );
+      setLikedSongs((prev) => {
+        const exists = prev.some((item) => item.id === song.id);
+        if (!exists) {
+          triggerVibration(vibrationLevelRef.current);
+          return [song, ...prev];
+        }
+        return prev.filter((item) => item.id !== song.id);
+      });
     },
     [rememberSong]
   );
@@ -612,6 +722,7 @@ export default function App() {
 
   const handleCreatePlaylistWithSong = useCallback(
     (name: string, song: Song) => {
+      triggerVibration(vibrationLevelRef.current);
       rememberSong(song);
       const newPlaylist: Playlist = {
         id: `pl-${Date.now()}`,
@@ -636,6 +747,9 @@ export default function App() {
         prev.map((pl) => {
           if (pl.id !== playlistId) return pl;
           const exists = pl.songIds.includes(song.id);
+          if (!exists) {
+            triggerVibration(vibrationLevelRef.current);
+          }
           return {
             ...pl,
             songIds: exists
@@ -667,6 +781,7 @@ export default function App() {
   }, []);
 
   const handleApplyThemePreset = useCallback((presetId: ThemePresetId) => {
+    triggerVibration(vibrationLevelRef.current);
     const theme = getThemePreset(presetId);
     setDynamicAccent(null);
     setSettings((prev) => ({
@@ -700,14 +815,28 @@ export default function App() {
     setActiveMood(null);
     setShowEqualizer(false);
     setShowCustomize(false);
+    setShowSupport(false);
     setSearchSeed(query);
     setActiveTab('search');
   }, []);
 
+  const handleManualUpdateCheck = useCallback(async () => {
+    const result = await checkForAppUpdate({ manual: true });
+    if ((result.status === 'update' || result.status === 'force') && result.manifest) {
+      setUpdatePrompt({
+        manifest: result.manifest,
+        force: result.status === 'force',
+      });
+    }
+    return result.status;
+  }, []);
+
   const handleTabChange = useCallback((tab: TabId) => {
+    triggerVibration(vibrationLevelRef.current);
     setActiveMood(null);
     setShowEqualizer(false);
     setShowCustomize(false);
+    setShowSupport(false);
     setActiveTab(tab);
   }, []);
 
@@ -723,16 +852,10 @@ export default function App() {
 
   return (
     <div className="relative min-h-full w-full overflow-x-hidden bg-[#06090f]">
-      {/* Single persistent YouTube IFrame Player mount */}
+      {/* Single persistent YouTube IFrame Player mount (sized >=240px so WebView won't throttle it) */}
       <div
         ref={ytPlayer.containerRef}
-        className="pointer-events-none fixed bottom-0 left-0 z-0 h-[200px] w-[200px] overflow-hidden opacity-[0.001]"
-        aria-hidden="true"
-      />
-      {/* Persistent muted preloader container to warm up the next song */}
-      <div
-        ref={ytPlayer.preloadContainerRef}
-        className="pointer-events-none fixed bottom-0 right-0 z-0 h-[120px] w-[120px] overflow-hidden opacity-[0.001]"
+        className="pointer-events-none fixed bottom-0 left-0 z-0 h-[240px] w-[240px] overflow-hidden opacity-[0.01]"
         aria-hidden="true"
       />
 
@@ -756,7 +879,9 @@ export default function App() {
             currentSong ? 'pb-[168px]' : 'pb-[104px]'
           }`}
         >
-          {showCustomize ? (
+          {showSupport ? (
+            <SupportScreen onClose={() => setShowSupport(false)} />
+          ) : showCustomize ? (
             <CustomizeStudio
               settings={settings}
               effectiveAccentColor={effectiveAccentColor}
@@ -792,6 +917,7 @@ export default function App() {
                 <HomeScreen
                   sections={homeSections}
                   isLoadingSections={isReloadingHome}
+                  homeNotice={homeNotice}
                   currentSong={currentSong}
                   isPlaying={activePlayer.isPlaying}
                   likedSongIds={likedSongIds}
@@ -820,11 +946,13 @@ export default function App() {
                   onOpenSearchCategory={handleOpenSearchCategory}
                   onOpenMood={(mood) => setActiveMood(mood)}
                   onOpenCustomize={() => setShowCustomize(true)}
+                  onOpenSupport={() => setShowSupport(true)}
                 />
               )}
 
               {activeTab === 'search' && (
                 <SearchScreen
+                  musicSource={settings.musicSource}
                   initialQuery={searchSeed}
                   onClearInitialQuery={() => setSearchSeed('')}
                   currentSong={currentSong}
@@ -866,8 +994,20 @@ export default function App() {
                   onOpenEqualizer={() => setShowEqualizer(true)}
                   onClearHistory={handleClearHistory}
                   onOpenCustomize={() => setShowCustomize(true)}
-                  onYouTubeKeySaved={(key) => reloadHomeFromYouTube(key)}
-                  onYouTubeKeyRemoved={() => reloadHomeFromYouTube()}
+                  onOpenSupport={() => setShowSupport(true)}
+                  onCheckForUpdates={handleManualUpdateCheck}
+                  onMusicSourceChange={(source) =>
+                    loadHomeForSource(source, { forceRefresh: true })
+                  }
+                  onYouTubeKeySaved={(key) =>
+                    loadHomeForSource(settings.musicSource, {
+                      overrideKey: key,
+                      forceRefresh: true,
+                    })
+                  }
+                  onYouTubeKeyRemoved={() =>
+                    loadHomeForSource(settings.musicSource, { forceRefresh: true })
+                  }
                 />
               )}
             </div>
@@ -882,8 +1022,10 @@ export default function App() {
           isPlaying={activePlayer.isPlaying}
           progress={progress}
           miniStyle={settings.miniPlayerStyle}
+          songChangeAnimation={settings.songChangeAnimation}
+          songChangeDirection={songChangeDirection}
           onOpen={() => setFullPlayerOpen(true)}
-          onTogglePlay={activePlayer.togglePlay}
+          onTogglePlay={handleTogglePlayWithHaptic}
           onNext={handleNextTrackManual}
         />
       )}
@@ -921,8 +1063,10 @@ export default function App() {
           playButtonShape={settings.playButtonShape}
           playButtonSize={settings.playButtonSize}
           progressBarStyle={settings.progressBarStyle}
+          songChangeAnimation={settings.songChangeAnimation}
+          songChangeDirection={songChangeDirection}
           onClose={() => setFullPlayerOpen(false)}
-          onTogglePlay={activePlayer.togglePlay}
+          onTogglePlay={handleTogglePlayWithHaptic}
           onPrev={handlePrevTrack}
           onNext={handleNextTrackManual}
           onSeek={activePlayer.seekTo}
@@ -931,6 +1075,8 @@ export default function App() {
           onToggleLike={() => handleToggleLike(currentSong)}
           onOpenPlaylistPicker={() => setPickerSong(currentSong)}
           onSelectFromQueue={(song) => {
+            triggerVibration(vibrationLevelRef.current);
+            setSongChangeDirection('next');
             activateSongEngine(song);
             recordRecentPlay(song);
             setCurrentSong(song);
@@ -951,6 +1097,31 @@ export default function App() {
         onToggleSongInPlaylist={handleToggleSongInPlaylist}
         onCreatePlaylistWithSong={handleCreatePlaylistWithSong}
       />
+
+      {/* Floating playback notice when an unavailable track is auto-skipped */}
+      {playbackNotice && (
+        <div
+          role="status"
+          className="pointer-events-none fixed top-[max(16px,env(safe-area-inset-top))] right-4 left-4 z-50 flex justify-center"
+        >
+          <div className="liquid-glass-strong rounded-full border border-white/25 px-4 py-2 text-xs font-semibold text-white shadow-xl">
+            {playbackNotice}
+          </div>
+        </div>
+      )}
+
+      {/* Optional or force app update popup */}
+      {updatePrompt && (
+        <UpdateModal
+          manifest={updatePrompt.manifest}
+          force={updatePrompt.force}
+          onLater={() => {
+            if (updatePrompt.force) return;
+            dismissUpdateFor24Hours();
+            setUpdatePrompt(null);
+          }}
+        />
+      )}
 
       {/* Custom 2-second splash screen following active theme */}
       {showSplash && (

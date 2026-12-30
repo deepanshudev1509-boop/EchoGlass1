@@ -309,6 +309,48 @@ input[type='range'].glass-slider::-moz-range-thumb {
 .animate-splash-fade { animation: splashFadeGlow 2s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
 .animate-splash-ripple { animation: splashRipple 1.6s ease-out infinite; }
 
+@keyframes songSlideNext {
+  0% { opacity: 0; transform: translate3d(32px, 0, 0) scale(0.98); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes songSlidePrev {
+  0% { opacity: 0; transform: translate3d(-32px, 0, 0) scale(0.98); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes songFlip {
+  0% { opacity: 0.15; transform: perspective(900px) rotateY(72deg) scale(0.94); }
+  100% { opacity: 1; transform: perspective(900px) rotateY(0deg) scale(1); }
+}
+
+@keyframes songZoom {
+  0% {
+    opacity: 0;
+    transform: scale(0.86);
+    filter: drop-shadow(0 0 22px rgba(var(--accent-rgb), 0.72));
+  }
+  65% {
+    filter: drop-shadow(0 0 14px rgba(var(--accent-rgb), 0.35));
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: drop-shadow(0 0 0 rgba(var(--accent-rgb), 0));
+  }
+}
+
+@keyframes songFade {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+.animate-song-slide-next { animation: songSlideNext 350ms cubic-bezier(0.22, 1, 0.36, 1) both; will-change: transform, opacity; }
+.animate-song-slide-prev { animation: songSlidePrev 350ms cubic-bezier(0.22, 1, 0.36, 1) both; will-change: transform, opacity; }
+.animate-song-flip { animation: songFlip 360ms cubic-bezier(0.22, 1, 0.36, 1) both; will-change: transform, opacity; transform-style: preserve-3d; }
+.animate-song-zoom { animation: songZoom 360ms cubic-bezier(0.22, 1, 0.36, 1) both; will-change: transform, opacity, filter; }
+.animate-song-fade { animation: songFade 320ms ease-out both; will-change: opacity; }
+
 @media (prefers-reduced-motion: reduce) {
   .animate-wave-1,
   .animate-wave-2,
@@ -321,5 +363,14 @@ input[type='range'].glass-slider::-moz-range-thumb {
   .animate-logo-pulse,
   .animate-logo-rotate {
     animation: none !important;
+  }
+
+  .animate-song-slide-next,
+  .animate-song-slide-prev,
+  .animate-song-flip,
+  .animate-song-zoom {
+    animation: songFade 260ms ease-out both !important;
+    transform: none !important;
+    filter: none !important;
   }
 }

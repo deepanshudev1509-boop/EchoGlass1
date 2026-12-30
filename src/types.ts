@@ -1,17 +1,21 @@
 export type SectionKey =
+  | 'new_releases'
   | 'trending'
   | 'bollywood'
   | 'haryanvi'
   | 'punjabi'
-  | 'english';
+  | 'english'
+  | 'phonk';
 
 export type HomeSectionId =
   | 'recent'
   | 'mood'
+  | 'new_releases'
   | 'trending'
   | 'bollywood'
   | 'haryanvi'
   | 'punjabi'
+  | 'phonk'
   | 'english'
   | 'top50';
 
@@ -28,6 +32,7 @@ export interface Song {
   id: string; // YouTube Video ID or local-... IndexedDB ID
   title: string;
   artist: string;
+  album?: string;
   section: SectionKey | 'search' | 'local';
   duration: number; // seconds
   thumbnail: string;
@@ -106,6 +111,8 @@ export type VisualizerStyle = 'bars' | 'wave' | 'circle' | 'none';
 export type GreetingStyle = 'classic' | 'minimal' | 'poetic' | 'time-emoji';
 export type AnimationSpeed = 'slow' | 'normal' | 'fast';
 export type PageTransitionStyle = 'fade' | 'slide' | 'zoom';
+export type VibrationLevel = 'off' | 'light' | 'medium' | 'strong';
+export type SongChangeAnimation = 'slide' | 'flip' | 'zoom' | 'fade';
 
 // Part 2 types
 export type HomeCardStyle = 'big-cards' | 'small-cards' | 'list-view' | 'grid-view';
@@ -183,6 +190,8 @@ export interface AppSettings {
   // Motion (Part 1)
   animSpeed: AnimationSpeed;
   pageTransition: PageTransitionStyle;
+  vibrationLevel: VibrationLevel;
+  songChangeAnimation: SongChangeAnimation;
 
   // Part 2: Home Layout
   homeSections: HomeSectionConfig[];
@@ -235,12 +244,17 @@ export interface AppSettings {
   iconStyle: IconStyle;
   iconScale: number; // 0.85 to 1.2
 
+  // Music source selection
+  musicSource: MusicSource;
+
   // Playback quality
   dataSaver: boolean;
 
   // Audio FX
   equalizer: EqSettings;
 }
+
+export type MusicSource = 'ytmusic' | 'standard';
 
 export interface LyricLine {
   time: number;

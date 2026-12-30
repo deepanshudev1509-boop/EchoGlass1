@@ -1,4 +1,8 @@
-import { CATEGORY_COVERS, getActiveYouTubeApiKey } from '../config';
+import {
+  CATEGORY_COVERS,
+  getYouTubeApiKeys,
+  parseYouTubeApiKeys,
+} from '../config';
 import { ALL_CATALOG_SONGS } from '../data/catalog';
 import type { CatalogSection, SectionKey, Song } from '../types';
 
@@ -87,13 +91,27 @@ async function extractYouTubeErrorMessage(res: Response): Promise<string> {
   return `YouTube API error (HTTP ${res.status})`;
 }
 
+let keyRotationOffset = 0;
+
+function isRotatableApiError(status: number, message: string): boolean {
+  if (status === 403 || status === 429 || status === 400) return true;
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('quota') ||
+    lower.includes('limit') ||
+    lower.includes('api key') ||
+    lower.includes('rate') ||
+    lower.includes('expired')
+  );
+}
+
 async function fetchYouTubeVideos(
   query: string,
   apiKey: string,
   maxResults: number,
   section: SectionKey | 'search',
   fallbackCover: string
-): Promise<{ songs: Song[]; error?: string }> {
+): Promise<{ songs: Song[]; error?: string; status?: number }> {
   const searchUrl = new URL('https://www.googleapis.com/youtube/v3/search');
   searchUrl.searchParams.set('part', 'snippet');
   searchUrl.searchParams.set('type', 'video');
@@ -105,7 +123,7 @@ async function fetchYouTubeVideos(
   const res = await fetch(searchUrl.toString());
   if (!res.ok) {
     const errorMsg = await extractYouTubeErrorMessage(res);
-    return { songs: [], error: errorMsg };
+    return { songs: [], error: errorMsg, status: res.status };
   }
 
   const data = (await res.json()) as { items?: YouTubeSearchItem[] };
@@ -162,17 +180,54 @@ async function fetchYouTubeVideos(
   return { songs };
 }
 
-/** Tests a YouTube Data API key with a lightweight "trending song" query. */
+async function fetchYouTubeVideosWithRotation(
+  query: string,
+  keys: string[],
+  maxResults: number,
+  section: SectionKey | 'search',
+  fallbackCover: string
+): Promise<{ songs: Song[]; error?: string }> {
+  if (keys.length === 0) {
+    return { songs: [], error: 'No YouTube API key configured.' };
+  }
+
+  let lastError = 'YouTube API request failed.';
+  const start = keyRotationOffset % keys.length;
+
+  for (let i = 0; i < keys.length; i++) {
+    const idx = (start + i) % keys.length;
+    const key = keys[idx];
+    try {
+      const result = await fetchYouTubeVideos(query, key, maxResults, section, fallbackCover);
+      if (!result.error) {
+        keyRotationOffset = idx;
+        return { songs: result.songs };
+      }
+      lastError = result.error;
+      if (isRotatableApiError(result.status ?? 0, result.error)) {
+        keyRotationOffset = (idx + 1) % keys.length;
+        continue;
+      }
+      return { songs: [], error: result.error };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : 'Network error calling YouTube API.';
+    }
+  }
+
+  return { songs: [], error: lastError };
+}
+
+/** Tests one or multiple comma-separated YouTube Data API keys with a lightweight query. */
 export async function testYouTubeApiKey(rawKey: string): Promise<KeyTestResult> {
-  const apiKey = rawKey.trim();
-  if (!apiKey) {
+  const keys = parseYouTubeApiKeys(rawKey);
+  if (keys.length === 0) {
     return { ok: false, message: 'Please enter a YouTube API key first.' };
   }
 
   try {
-    const result = await fetchYouTubeVideos(
+    const result = await fetchYouTubeVideosWithRotation(
       'trending song',
-      apiKey,
+      keys,
       5,
       'search',
       CATEGORY_COVERS.trending
@@ -185,7 +240,10 @@ export async function testYouTubeApiKey(rawKey: string): Promise<KeyTestResult> 
     }
     return {
       ok: true,
-      message: 'Key Working - Songs Loaded',
+      message:
+        keys.length > 1
+          ? `Key Working - Songs Loaded (${keys.length} keys ready)`
+          : 'Key Working - Songs Loaded',
       count: result.songs.length,
     };
   } catch (err) {
@@ -232,19 +290,19 @@ const HOME_SECTION_QUERIES: Array<{
   },
 ];
 
-/** Fetches all 5 Home sections live from YouTube using the saved/configured API key. */
+/** Fetches all 5 Home sections live from YouTube using saved/configured API keys with rotation. */
 export async function fetchHomeSectionsFromYouTube(
   overrideKey?: string
 ): Promise<{ sections: CatalogSection[]; error?: string } | null> {
-  const apiKey = (overrideKey ?? getActiveYouTubeApiKey()).trim();
-  if (!apiKey) return null;
+  const keys = getYouTubeApiKeys(overrideKey);
+  if (keys.length === 0) return null;
 
   try {
     const results = await Promise.all(
       HOME_SECTION_QUERIES.map(async (meta) => {
-        const res = await fetchYouTubeVideos(
+        const res = await fetchYouTubeVideosWithRotation(
           meta.query,
-          apiKey,
+          keys,
           6,
           meta.key,
           CATEGORY_COVERS[meta.key]
@@ -305,19 +363,19 @@ export async function searchYouTubeSongs(query: string): Promise<SearchResponse>
     };
   }
 
-  const apiKey = getActiveYouTubeApiKey();
-  if (!apiKey) {
+  const keys = getYouTubeApiKeys();
+  if (keys.length === 0) {
     return {
       songs: searchLocalCatalog(trimmed),
       source: 'catalog',
-      note: 'Showing built-in catalog. Add your YouTube API key in Customize settings for live search.',
+      note: 'Showing saved songs',
     };
   }
 
   try {
-    const res = await fetchYouTubeVideos(
+    const res = await fetchYouTubeVideosWithRotation(
       trimmed,
-      apiKey,
+      keys,
       15,
       'search',
       CATEGORY_COVERS.trending
@@ -326,7 +384,7 @@ export async function searchYouTubeSongs(query: string): Promise<SearchResponse>
       return {
         songs: searchLocalCatalog(trimmed),
         source: 'catalog',
-        note: `YouTube error: ${res.error}. Showing matching built-in tracks.`,
+        note: 'Showing saved songs',
       };
     }
     return { songs: res.songs, source: 'youtube' };
@@ -334,7 +392,7 @@ export async function searchYouTubeSongs(query: string): Promise<SearchResponse>
     return {
       songs: searchLocalCatalog(trimmed),
       source: 'catalog',
-      note: 'YouTube search unavailable right now. Showing matching built-in tracks.',
+      note: 'Showing saved songs',
     };
   }
 }

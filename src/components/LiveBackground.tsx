@@ -221,7 +221,10 @@ export function LiveBackground({ settings, currentSong }: LiveBackgroundProps) {
           alt=""
           referrerPolicy="no-referrer"
           onError={(e) => {
-            (e.currentTarget as HTMLImageElement).src = currentSong.fallbackCover;
+            const img = e.currentTarget as HTMLImageElement;
+            if (img.dataset.fallbackApplied === currentSong.id) return;
+            img.dataset.fallbackApplied = currentSong.id;
+            img.src = currentSong.fallbackCover;
           }}
           className="absolute inset-0 h-full w-full scale-125 object-cover saturate-150 transition-all duration-700"
           style={{ filter: `blur(${Math.max(22, settings.bgBlur)}px)` }}

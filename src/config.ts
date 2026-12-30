@@ -9,24 +9,51 @@ import type { AppSettings, EqBands, EqPresetKey, HomeSectionConfig } from './typ
  */
 export const YOUTUBE_API_KEY = '';
 
+/**
+ * Optional GitHub raw URL for a songs.json file used as fallback for Latest Songs
+ * when YouTube Music InnerTube is unavailable (e.g. https://raw.githubusercontent.com/user/repo/main/songs.json).
+ */
+export const GITHUB_SONGS_JSON_URL = '';
+
+/**
+ * =========================================================================
+ *  DEVELOPER UPI ID (Support the Developer)
+ * =========================================================================
+ */
+export const DEVELOPER_UPI_ID = '8619294580@ybl';
+export const DEVELOPER_QR_IMAGE_URL = '/assets/aistudio/IMG-20261027-WA0029_32baa2d1.jpg';
+
+/**
+ * =========================================================================
+ *  APP VERSION & UPDATE CHECK
+ * =========================================================================
+ */
+export const APP_VERSION = '1.0.0';
+export const VERSION_CHECK_URL =
+  'https://raw.githubusercontent.com/deepanshudev1509-boop/EchoGlass1/main/version.json';
+
 export const APP_ICON_URL = '/icons/icon-512x512.png';
 export const DEFAULT_WALLPAPER = '/src/assets/images/echoglass_wallpaper_1798534050292.jpg';
 
 export const CATEGORY_COVERS = {
+  new_releases: '/src/assets/images/cover_trending_1798534049689.jpg',
   trending: '/src/assets/images/cover_trending_1798534049689.jpg',
   bollywood: '/src/assets/images/cover_bollywood_1798534050201.jpg',
   haryanvi: '/src/assets/images/cover_haryanvi_1798534051980.jpg',
   punjabi: '/src/assets/images/cover_punjabi_1798534052407.jpg',
   english: '/src/assets/images/cover_english_1798534051114.jpg',
+  phonk: '/src/assets/images/cover_english_1798534051114.jpg',
 } as const;
 
 export const DEFAULT_HOME_SECTIONS: HomeSectionConfig[] = [
   { id: 'recent', label: 'Recently Played', visible: true },
   { id: 'mood', label: 'Mood', visible: true },
-  { id: 'trending', label: 'Trending', visible: true },
-  { id: 'bollywood', label: 'Bollywood', visible: true },
+  { id: 'new_releases', label: 'New Releases', visible: true },
+  { id: 'trending', label: 'Trending in India', visible: true },
   { id: 'haryanvi', label: 'Haryanvi', visible: true },
   { id: 'punjabi', label: 'Punjabi', visible: true },
+  { id: 'bollywood', label: 'Latest Hindi', visible: true },
+  { id: 'phonk', label: 'Phonk', visible: true },
   { id: 'english', label: 'English', visible: true },
   { id: 'top50', label: 'Top 50', visible: true },
 ];
@@ -87,6 +114,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   logoGlowColor: '#22d3ee',
   animSpeed: 'normal',
   pageTransition: 'fade',
+  vibrationLevel: 'light',
+  songChangeAnimation: 'slide',
 
   // Part 2 defaults
   homeSections: DEFAULT_HOME_SECTIONS,
@@ -121,6 +150,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   iconStyle: 'outline',
   iconScale: 1,
 
+  musicSource: 'ytmusic',
   dataSaver: true,
 
   equalizer: {
@@ -136,14 +166,41 @@ export const STORAGE_KEYS = {
   settings: 'echoglass_settings_v1',
   recentSongs: 'echoglass_recent_songs_v1',
   youtubeApiKey: 'echoglass_youtube_api_key',
+  ytMusicSearchCache: 'echoglass_ytm_search_cache_v1',
+  ytMusicHomeCache: 'echoglass_ytm_home_cache_v1',
+  updateLastCheck: 'echoglass_update_last_check_v1',
+  updateDismissedAt: 'echoglass_update_dismissed_at_v1',
 } as const;
 
-export function getActiveYouTubeApiKey(): string {
+/** Parses one or multiple YouTube Data API keys (comma/newline separated) for automatic rotation. */
+export function parseYouTubeApiKeys(raw: string): string[] {
+  return Array.from(
+    new Set(
+      raw
+        .split(/[\s,;]+/)
+        .map((k) => k.trim())
+        .filter((k) => k.length >= 10)
+    )
+  );
+}
+
+export function getYouTubeApiKeys(overrideRaw?: string): string[] {
+  const sources: string[] = [];
+  if (overrideRaw && overrideRaw.trim()) {
+    sources.push(...parseYouTubeApiKeys(overrideRaw));
+  }
   try {
     const saved = window.localStorage.getItem(STORAGE_KEYS.youtubeApiKey)?.trim();
-    if (saved) return saved;
+    if (saved) sources.push(...parseYouTubeApiKeys(saved));
   } catch {
     // Ignore
   }
-  return YOUTUBE_API_KEY.trim();
+  if (YOUTUBE_API_KEY.trim()) {
+    sources.push(...parseYouTubeApiKeys(YOUTUBE_API_KEY));
+  }
+  return Array.from(new Set(sources));
+}
+
+export function getActiveYouTubeApiKey(): string {
+  return getYouTubeApiKeys()[0] ?? '';
 }

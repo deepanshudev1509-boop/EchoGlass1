@@ -2,11 +2,13 @@ import { Heart, Loader2, Pause, Play, Plus, Search, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { CATEGORY_COVERS } from '../config';
 import { formatTime } from '../data/catalog';
-import { searchYouTubeSongs } from '../services/youtube';
-import type { Song } from '../types';
+import { extractYouTubeVideoId, searchYouTubeSongs } from '../services/youtube';
+import { searchWithYouTubeMusic } from '../services/ytmusic';
+import type { MusicSource, Song } from '../types';
 import { Artwork } from './Artwork';
 
 interface SearchScreenProps {
+  musicSource: MusicSource;
   initialQuery: string;
   onClearInitialQuery: () => void;
   currentSong: Song | null;
@@ -27,6 +29,7 @@ const BROWSE_MOODS = [
 ];
 
 export function SearchScreen({
+  musicSource,
   initialQuery,
   onClearInitialQuery,
   currentSong,
@@ -50,27 +53,45 @@ export function SearchScreen({
 
   useEffect(() => {
     let active = true;
-    const handle = window.setTimeout(async () => {
-      if (!query.trim()) {
-        setResults([]);
-        setNote(undefined);
-        setLoading(false);
-        return;
-      }
+    const trimmed = query.trim();
 
-      setLoading(true);
-      const response = await searchYouTubeSongs(query);
-      if (!active) return;
-      setResults(response.songs);
-      setNote(response.note);
+    if (!trimmed) {
+      setResults([]);
+      setNote(undefined);
       setLoading(false);
-    }, 260);
+      return;
+    }
+
+    const isDirectLink = Boolean(extractYouTubeVideoId(trimmed));
+    if (!isDirectLink && trimmed.length < 3) {
+      setResults([]);
+      setNote('Type at least 3 letters to search');
+      setLoading(false);
+      return;
+    }
+
+    const handle = window.setTimeout(async () => {
+      setLoading(true);
+      if (musicSource === 'ytmusic') {
+        const response = await searchWithYouTubeMusic(trimmed);
+        if (!active) return;
+        setResults(response.songs);
+        setNote(response.note);
+        setLoading(false);
+      } else {
+        const response = await searchYouTubeSongs(trimmed);
+        if (!active) return;
+        setResults(response.songs);
+        setNote(response.note);
+        setLoading(false);
+      }
+    }, isDirectLink ? 100 : 600);
 
     return () => {
       active = false;
       window.clearTimeout(handle);
     };
-  }, [query]);
+  }, [query, musicSource]);
 
   return (
     <div className="animate-fade-in space-y-5 pb-4">
@@ -148,7 +169,7 @@ export function SearchScreen({
             </p>
           )}
 
-          {!loading && results.length === 0 ? (
+          {!loading && results.length === 0 && (query.trim().length >= 3 || extractYouTubeVideoId(query.trim())) ? (
             <div className="liquid-glass rounded-[28px] px-6 py-10 text-center">
               <p className="glass-text-primary text-sm font-semibold">No matching songs</p>
               <p className="glass-text-muted mt-1 text-xs">
@@ -197,7 +218,14 @@ export function SearchScreen({
                           {song.title}
                         </p>
                         <p className="glass-text-secondary mt-0.5 truncate text-xs">
-                          {song.artist} <span aria-hidden="true">·</span>{' '}
+                          {song.artist}
+                          {song.album ? (
+                            <>
+                              {' '}
+                              <span aria-hidden="true">·</span> {song.album}
+                            </>
+                          ) : null}{' '}
+                          <span aria-hidden="true">·</span>{' '}
                           <span className="tabular-nums">{formatTime(song.duration)}</span>
                         </p>
                       </div>
