@@ -247,8 +247,9 @@ export interface AppSettings {
   // Music source selection
   musicSource: MusicSource;
 
-  // Playback quality
+  // Playback quality & background play
   dataSaver: boolean;
+  backgroundPlay: boolean;
 
   // Audio FX
   equalizer: EqSettings;

@@ -56,3 +56,19 @@ if [ -f "$RES_DIR/values/styles.xml" ]; then
 fi
 
 echo "EchoGlass Android icon and splash assets applied successfully."
+
+# Apply native Android background playback, MediaSession, and notification controls
+echo "Applying EchoGlass native background playback classes and manifest patches..."
+JAVA_DEST="android/app/src/main/java/com/echoglass/app"
+mkdir -p "$JAVA_DEST"
+cp -f android-native/java/com/echoglass/app/*.java "$JAVA_DEST/"
+
+mkdir -p "$RES_DIR/layout"
+cp -f android-native/res/layout/bridge_layout_main.xml "$RES_DIR/layout/bridge_layout_main.xml"
+
+mkdir -p "$RES_DIR/drawable"
+cp -f android-native/res/drawable/ic_notif_*.xml "$RES_DIR/drawable/"
+
+node scripts/patch-android-native.mjs android
+echo "EchoGlass native background playback setup complete."
+

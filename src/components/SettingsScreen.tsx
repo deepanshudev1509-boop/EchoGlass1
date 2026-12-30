@@ -1,10 +1,12 @@
 import {
+  BatteryCharging,
   CheckCircle2,
   ChevronRight,
   Download,
   Eye,
   EyeOff,
   Heart,
+  Headphones,
   History,
   ImagePlus,
   KeyRound,
@@ -22,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { ACCENT_PRESETS, APP_VERSION, EQ_PRESETS, STORAGE_KEYS, YOUTUBE_API_KEY } from '../config';
+import { openNativeBatterySettings } from '../services/nativeMedia';
 import { testYouTubeApiKey } from '../services/youtube';
 import type { AppSettings, MusicSource, PlayerStyle } from '../types';
 
@@ -114,6 +117,7 @@ export function SettingsScreen({
   const [clearedNote, setClearedNote] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [batteryHint, setBatteryHint] = useState<string | null>(null);
 
   // YouTube API Key state
   const [apiKeyInput, setApiKeyInput] = useState<string>(() => readSavedYouTubeKey());
@@ -667,6 +671,82 @@ export function SettingsScreen({
             }}
           />
         </button>
+      </section>
+
+      {/* Background Play & Battery Optimization */}
+      <section className="liquid-glass space-y-3 rounded-[28px] p-4" aria-label="Background Play">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl"
+              style={{
+                background: settings.backgroundPlay
+                  ? 'rgba(var(--accent-rgb), 0.2)'
+                  : 'rgba(255,255,255,0.08)',
+                color: settings.backgroundPlay ? 'var(--accent-color)' : 'var(--text-secondary)',
+              }}
+            >
+              <Headphones className="h-[18px] w-[18px]" />
+            </div>
+            <div>
+              <h2 className="font-display glass-text-primary text-[15px] font-semibold">
+                Background Play
+              </h2>
+              <p className="glass-text-muted text-xs">
+                {settings.backgroundPlay
+                  ? 'ON · Keep music playing with lock screen controls'
+                  : 'OFF · Pause music when leaving the app'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.backgroundPlay}
+            aria-label="Toggle Background Play"
+            onClick={() => onUpdate({ backgroundPlay: !settings.backgroundPlay })}
+            className="relative h-8 w-14 shrink-0 rounded-full border transition-colors duration-200"
+            style={{
+              backgroundColor: settings.backgroundPlay
+                ? 'var(--accent-color)'
+                : 'rgba(255,255,255,0.14)',
+              borderColor: settings.backgroundPlay
+                ? 'var(--accent-color)'
+                : 'rgba(255,255,255,0.22)',
+            }}
+          >
+            <span
+              className="absolute top-1 left-1 h-5.5 w-5.5 rounded-full bg-white shadow-md transition-transform duration-200"
+              style={{
+                transform: settings.backgroundPlay ? 'translateX(22px)' : 'translateX(0)',
+              }}
+            />
+          </button>
+        </div>
+
+        <div className="liquid-glass-subtle space-y-2.5 rounded-2xl p-3">
+          <p className="glass-text-secondary text-xs leading-relaxed">
+            If music stops in background, set battery to Unrestricted.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              const opened = openNativeBatterySettings();
+              if (!opened) {
+                setBatteryHint('Open battery settings in the EchoGlass Android app.');
+              } else {
+                setBatteryHint(null);
+              }
+            }}
+            className="liquid-glass-button glass-text-primary flex h-10 w-full items-center justify-center gap-2 rounded-full text-xs font-semibold"
+          >
+            <BatteryCharging className="h-4 w-4" />
+            <span>Fix Background Play</span>
+          </button>
+          {batteryHint && (
+            <p className="glass-text-muted text-center text-[11px]">{batteryHint}</p>
+          )}
+        </div>
       </section>
 
       {/* Glass opacity & blur sliders */}

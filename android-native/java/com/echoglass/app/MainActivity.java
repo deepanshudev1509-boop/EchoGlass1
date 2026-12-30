@@ -1,0 +1,80 @@
+package com.echoglass.app;
+
+import android.annotation.SuppressLint;
+import android.os.Bundle;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import com.getcapacitor.BridgeActivity;
+
+/**
+ * Custom Capacitor MainActivity that wires the EchoGlassNative JS bridge and keeps
+ * WebView audio & timers alive while music plays in the background.
+ */
+public class MainActivity extends BridgeActivity {
+
+    private EchoGlassBridge nativeBridge;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        configureWebView();
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void configureWebView() {
+        if (this.bridge == null) return;
+        WebView webView = this.bridge.getWebView();
+        if (webView == null) return;
+
+        WebSettings settings = webView.getSettings();
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+
+        if (nativeBridge == null) {
+            nativeBridge = new EchoGlassBridge(this, webView);
+            webView.addJavascriptInterface(nativeBridge, "EchoGlassNative");
+        } else {
+            EchoGlassBridge.attach(this, webView);
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (this.bridge != null && this.bridge.getWebView() != null) {
+            EchoGlassBridge.attach(this, this.bridge.getWebView());
+            this.bridge.getWebView().onResume();
+            this.bridge.getWebView().resumeTimers();
+        }
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        keepWebViewAliveIfEnabled();
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        keepWebViewAliveIfEnabled();
+    }
+
+    private void keepWebViewAliveIfEnabled() {
+        if (!EchoGlassBridge.isBackgroundPlayEnabled(this)) return;
+        if (this.bridge == null || this.bridge.getWebView() == null) return;
+        WebView webView = this.bridge.getWebView();
+        try {
+            webView.onResume();
+            webView.resumeTimers();
+            if (MediaPlaybackService.isCurrentlyPlaying()) {
+                EchoGlassBridge.dispatchCommandToWeb("ensurePlay", -1);
+            }
+        } catch (Exception ignored) {
+            // Ignore transient lifecycle errors
+        }
+    }
+}

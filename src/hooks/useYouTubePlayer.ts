@@ -153,6 +153,7 @@ interface UseYouTubePlayerOptions {
   currentSong: Song | null;
   nextSong?: Song | null;
   dataSaver?: boolean;
+  backgroundPlay?: boolean;
   onEnded: () => void;
   onSkipUnplayable?: (song: Song, reason: string) => void;
 }
@@ -161,6 +162,7 @@ export function useYouTubePlayer({
   currentSong,
   nextSong = null,
   dataSaver = true,
+  backgroundPlay = true,
   onEnded,
   onSkipUnplayable,
 }: UseYouTubePlayerOptions) {
@@ -181,6 +183,9 @@ export function useYouTubePlayer({
   const currentSongRef = useRef<Song | null>(currentSong);
   const nextSongRef = useRef<Song | null>(nextSong);
   const dataSaverRef = useRef<boolean>(dataSaver);
+  const backgroundPlayRef = useRef<boolean>(backgroundPlay);
+  const bgResumeTimerRef = useRef<number | null>(null);
+  const bgResumeAttemptsRef = useRef<number>(0);
 
   // Non-destructive buffering & recovery refs
   const bufferingTimerRef = useRef<number | null>(null);
@@ -217,11 +222,19 @@ export function useYouTubePlayer({
   isPlayingRef.current = isPlaying;
   durationRef.current = duration;
   dataSaverRef.current = dataSaver;
+  backgroundPlayRef.current = backgroundPlay;
 
   const clearBufferingWatchdog = useCallback(() => {
     if (bufferingTimerRef.current !== null) {
       window.clearTimeout(bufferingTimerRef.current);
       bufferingTimerRef.current = null;
+    }
+  }, []);
+
+  const clearBgResumeTimer = useCallback(() => {
+    if (bgResumeTimerRef.current !== null) {
+      window.clearTimeout(bgResumeTimerRef.current);
+      bgResumeTimerRef.current = null;
     }
   }, []);
 
@@ -538,6 +551,8 @@ export function useYouTubePlayer({
               if (event.data === PLAYING) {
                 clearBufferingWatchdog();
                 clearErrorSkipTimer();
+                clearBgResumeTimer();
+                bgResumeAttemptsRef.current = 0;
                 isBufferingRef.current = false;
                 ytActiveAudioRef.current = true;
                 pausedByUserRef.current = false;
@@ -566,10 +581,41 @@ export function useYouTubePlayer({
               } else if (event.data === PAUSED) {
                 isBufferingRef.current = false;
                 clearBufferingWatchdog();
+                // Auto-resume if YouTube unexpectedly pauses while Background Play is ON
+                if (
+                  backgroundPlayRef.current &&
+                  intendedPlayRef.current &&
+                  !pausedByUserRef.current &&
+                  bgResumeAttemptsRef.current < 3
+                ) {
+                  const attempt = bgResumeAttemptsRef.current + 1;
+                  bgResumeAttemptsRef.current = attempt;
+                  clearBgResumeTimer();
+                  bgResumeTimerRef.current = window.setTimeout(() => {
+                    bgResumeTimerRef.current = null;
+                    if (
+                      !cancelled &&
+                      backgroundPlayRef.current &&
+                      intendedPlayRef.current &&
+                      !pausedByUserRef.current &&
+                      playerRef.current &&
+                      ytReadyRef.current
+                    ) {
+                      try {
+                        playerRef.current.playVideo();
+                      } catch {
+                        // Ignore
+                      }
+                    }
+                  }, attempt * 450);
+                  return;
+                }
                 setIsPlaying(false);
               } else if (event.data === ENDED) {
                 isBufferingRef.current = false;
                 clearBufferingWatchdog();
+                clearBgResumeTimer();
+                bgResumeAttemptsRef.current = 0;
                 stallRetryCountRef.current = 0;
                 consecutiveErrorsRef.current = 0;
                 onEndedRef.current();
@@ -602,6 +648,7 @@ export function useYouTubePlayer({
       window.removeEventListener('online', handleOnline);
       clearBufferingWatchdog();
       clearErrorSkipTimer();
+      clearBgResumeTimer();
       try {
         playerRef.current?.destroy();
       } catch {
@@ -827,9 +874,35 @@ export function useYouTubePlayer({
     }
   }, [ensureAudioState]);
 
+  const ensurePlay = useCallback(() => {
+    if (
+      !currentSongRef.current ||
+      !intendedPlayRef.current ||
+      pausedByUserRef.current ||
+      !backgroundPlayRef.current
+    ) {
+      return;
+    }
+    if (ytReadyRef.current && playerRef.current) {
+      try {
+        const state = playerRef.current.getPlayerState?.();
+        const PLAYING = window.YT?.PlayerState?.PLAYING ?? 1;
+        const BUFFERING = window.YT?.PlayerState?.BUFFERING ?? 3;
+        if (state !== PLAYING && state !== BUFFERING) {
+          ensureAudioState(playerRef.current);
+          playerRef.current.playVideo();
+        }
+      } catch {
+        // Ignore
+      }
+    }
+  }, [ensureAudioState]);
+
   const pause = useCallback(() => {
     clearBufferingWatchdog();
     clearErrorSkipTimer();
+    clearBgResumeTimer();
+    bgResumeAttemptsRef.current = 0;
     intendedPlayRef.current = false;
     pausedByUserRef.current = true;
     isBufferingRef.current = false;
@@ -841,7 +914,7 @@ export function useYouTubePlayer({
         // Ignore
       }
     }
-  }, [clearBufferingWatchdog, clearErrorSkipTimer]);
+  }, [clearBufferingWatchdog, clearErrorSkipTimer, clearBgResumeTimer]);
 
   const seekTo = useCallback((seconds: number) => {
     const safe = Math.max(0, Math.min(seconds, durationRef.current || 200));
@@ -920,6 +993,7 @@ export function useYouTubePlayer({
     togglePlay,
     play,
     pause,
+    ensurePlay,
     seekTo,
     setVolume,
     toggleMute,

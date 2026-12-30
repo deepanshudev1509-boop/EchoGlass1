@@ -152,6 +152,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
   musicSource: 'ytmusic',
   dataSaver: true,
+  backgroundPlay: true,
 
   equalizer: {
     preset: 'flat',
@@ -170,6 +171,7 @@ export const STORAGE_KEYS = {
   ytMusicHomeCache: 'echoglass_ytm_home_cache_v1',
   updateLastCheck: 'echoglass_update_last_check_v1',
   updateDismissedAt: 'echoglass_update_dismissed_at_v1',
+  notifPermissionAsked: 'echoglass_notif_prompt_asked_v1',
 } as const;
 
 /** Parses one or multiple YouTube Data API keys (comma/newline separated) for automatic rotation. */

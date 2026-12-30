@@ -14,6 +14,7 @@ import { LibraryScreen } from './components/LibraryScreen';
 import { LiveBackground } from './components/LiveBackground';
 import { MiniPlayer } from './components/MiniPlayer';
 import { MoodPlaylistScreen } from './components/MoodPlaylistScreen';
+import { NotificationPermissionSheet } from './components/NotificationPermissionSheet';
 import { PlaylistPickerSheet } from './components/PlaylistPickerSheet';
 import { SearchScreen } from './components/SearchScreen';
 import { SettingsScreen } from './components/SettingsScreen';
@@ -38,6 +39,15 @@ import {
 } from './services/localSongs';
 import { fetchHomeSectionsFromYouTube } from './services/youtube';
 import { fetchHomeSectionsFromYTMusic } from './services/ytmusic';
+import {
+  isNativeAndroid,
+  needsNativeNotifPermission,
+  registerNativeCommandHandler,
+  requestNativeNotifPermission,
+  setNativeBackgroundPlay,
+  stopNativeMediaService,
+  syncNativeMediaState,
+} from './services/nativeMedia';
 import {
   checkForAppUpdate,
   dismissUpdateFor24Hours,
@@ -108,6 +118,7 @@ export default function App() {
       ...saved,
       musicSource: saved.musicSource ?? DEFAULT_SETTINGS.musicSource,
       dataSaver: saved.dataSaver ?? DEFAULT_SETTINGS.dataSaver,
+      backgroundPlay: saved.backgroundPlay ?? DEFAULT_SETTINGS.backgroundPlay,
       vibrationLevel: saved.vibrationLevel ?? DEFAULT_SETTINGS.vibrationLevel,
       songChangeAnimation: saved.songChangeAnimation ?? DEFAULT_SETTINGS.songChangeAnimation,
       homeSections: [...savedSections, ...missingSections],
@@ -146,6 +157,7 @@ export default function App() {
     manifest: UpdateManifest;
     force: boolean;
   } | null>(null);
+  const [showNotifPrompt, setShowNotifPrompt] = useState(false);
   const [pickerSong, setPickerSong] = useState<Song | null>(null);
   const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
   const playbackNoticeTimerRef = useRef<number | null>(null);
@@ -195,6 +207,11 @@ export default function App() {
       active = false;
     };
   }, []);
+
+  // Keep native Android Background Play preference synced
+  useEffect(() => {
+    setNativeBackgroundPlay(settings.backgroundPlay);
+  }, [settings.backgroundPlay]);
 
   useEffect(() => {
     try {
@@ -514,6 +531,7 @@ export default function App() {
     currentSong: isLocalActive ? null : currentSong,
     nextSong: nextQueueSong?.isLocal ? null : nextQueueSong,
     dataSaver: settings.dataSaver,
+    backgroundPlay: settings.backgroundPlay,
     onEnded: handleEnded,
     onSkipUnplayable: handleSkipUnplayable,
   });
@@ -668,6 +686,69 @@ export default function App() {
     onNext: handleNextTrackManual,
     onSeek: activePlayer.seekTo,
   });
+
+  // Sync current song metadata & playing state to native Android MediaPlaybackService
+  const roundedDuration = Math.round(activePlayer.duration || currentSong?.duration || 0);
+  useEffect(() => {
+    if (!currentSong) {
+      stopNativeMediaService();
+      return;
+    }
+    syncNativeMediaState({
+      title: currentSong.title,
+      artist: currentSong.artist,
+      thumbnailUrl: currentSong.thumbnail || currentSong.fallbackCover || '',
+      isPlaying: activePlayer.isPlaying,
+      durationSec: roundedDuration,
+      positionSec: playerActionsRef.currentTime,
+    });
+  }, [currentSong?.id, currentSong?.title, currentSong?.artist, currentSong?.thumbnail, activePlayer.isPlaying, roundedDuration, playerActionsRef]);
+
+  // Ask Android 13+ notification permission nicely on first play
+  useEffect(() => {
+    if (!currentSong || !activePlayer.isPlaying || !isNativeAndroid()) return;
+    try {
+      if (window.localStorage.getItem(STORAGE_KEYS.notifPermissionAsked) === '1') return;
+    } catch {
+      return;
+    }
+    if (!needsNativeNotifPermission()) return;
+    setShowNotifPrompt(true);
+  }, [currentSong?.id, activePlayer.isPlaying]);
+
+  // Register native notification / lock-screen / earphone button command bridge
+  const nativeHandlersRef = useRef({
+    onPlay: () => {},
+    onPause: () => {},
+    onToggle: () => {},
+    onNext: () => {},
+    onPrev: () => {},
+    onSeek: (_sec: number) => {},
+    onEnsurePlay: () => {},
+  });
+  nativeHandlersRef.current = {
+    onPlay: activePlayer.play,
+    onPause: activePlayer.pause,
+    onToggle: activePlayer.togglePlay,
+    onNext: handleNextTrackManual,
+    onPrev: handlePrevTrack,
+    onSeek: activePlayer.seekTo,
+    onEnsurePlay: ytPlayer.ensurePlay,
+  };
+
+  useEffect(() => {
+    return registerNativeCommandHandler((action, seekPositionMs) => {
+      const h = nativeHandlersRef.current;
+      if (action === 'play') h.onPlay();
+      else if (action === 'pause' || action === 'stop') h.onPause();
+      else if (action === 'toggle') h.onToggle();
+      else if (action === 'next') h.onNext();
+      else if (action === 'prev') h.onPrev();
+      else if (action === 'seek' && typeof seekPositionMs === 'number' && seekPositionMs >= 0) {
+        h.onSeek(seekPositionMs / 1000);
+      } else if (action === 'ensurePlay') h.onEnsurePlay();
+    });
+  }, []);
 
   const handleImportLocalSongs = useCallback(async (files: FileList): Promise<number> => {
     const added = await importLocalAudioFiles(files);
@@ -1119,6 +1200,29 @@ export default function App() {
             if (updatePrompt.force) return;
             dismissUpdateFor24Hours();
             setUpdatePrompt(null);
+          }}
+        />
+      )}
+
+      {/* First-play Android notification permission prompt */}
+      {showNotifPrompt && (
+        <NotificationPermissionSheet
+          onAllow={() => {
+            try {
+              window.localStorage.setItem(STORAGE_KEYS.notifPermissionAsked, '1');
+            } catch {
+              // Ignore
+            }
+            setShowNotifPrompt(false);
+            requestNativeNotifPermission();
+          }}
+          onDismiss={() => {
+            try {
+              window.localStorage.setItem(STORAGE_KEYS.notifPermissionAsked, '1');
+            } catch {
+              // Ignore
+            }
+            setShowNotifPrompt(false);
           }}
         />
       )}
