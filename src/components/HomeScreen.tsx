@@ -476,7 +476,7 @@ export function HomeScreen({
       {homeNotice && (
         <div
           role="status"
-          className="liquid-glass-subtle glass-text-secondary -mt-3 inline-flex items-center rounded-full px-3 py-1 text-[11px] font-medium"
+          className="liquid-glass-subtle glass-text-secondary -mt-3 inline-flex max-w-full items-center rounded-2xl px-3 py-1.5 text-[11px] font-medium leading-snug break-words"
         >
           {homeNotice}
         </div>

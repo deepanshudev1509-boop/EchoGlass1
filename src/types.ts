@@ -79,7 +79,15 @@ export type ThemePresetId =
   | 'purple-dream'
   | 'rose-pink'
   | 'forest-green'
-  | 'golden-luxury';
+  | 'golden-luxury'
+  | 'synthwave'
+  | 'matrix'
+  | 'dracula'
+  | 'nord'
+  | 'sakura'
+  | 'sunset'
+  | 'ocean'
+  | 'gameboy';
 
 export type SeasonalThemeId =
   | 'none'

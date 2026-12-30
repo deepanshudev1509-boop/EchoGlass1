@@ -427,17 +427,25 @@ async function callYtMusicProxy(payload: {
   browseId?: string;
   params?: string;
 }): Promise<unknown> {
-  const res = await fetch(getApiUrl('/api/ytmusic'), {
+  const targetUrl = getApiUrl('/api/ytmusic');
+  const res = await fetch(targetUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
 
   if (!res.ok) {
-    throw new Error(`Proxy error (${res.status})`);
+    throw new Error(`HTTP ${res.status} (${targetUrl})`);
   }
 
   return res.json();
+}
+
+function formatFallbackError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  const compact = raw.replace(/\s+/g, ' ').trim();
+  if (!compact) return 'No songs returned';
+  return compact.length > 90 ? `${compact.slice(0, 87)}...` : compact;
 }
 
 function getSearchCacheEntry(normalizedQuery: string): CacheEntry<Song[]> | null {
@@ -543,7 +551,8 @@ function searchSongsInList(songs: Song[], query: string): Song[] {
 async function fetchInnerTubeSectionSearch(
   key: SectionKey,
   query: string,
-  limit = 10
+  limit = 10,
+  onError?: (reason: string) => void
 ): Promise<Song[]> {
   try {
     const data = await callYtMusicProxy({
@@ -551,8 +560,11 @@ async function fetchInnerTubeSectionSearch(
       query,
       params: SONG_SEARCH_FILTER_PARAMS,
     });
-    return collectSongsFromInnerTube(data, key, CATEGORY_COVERS[key], limit);
-  } catch {
+    const songs = collectSongsFromInnerTube(data, key, CATEGORY_COVERS[key], limit);
+    if (songs.length === 0) onError?.('Empty response');
+    return songs;
+  } catch (err) {
+    onError?.(formatFallbackError(err));
     return [];
   }
 }
@@ -561,16 +573,17 @@ async function fetchInnerTubeBrowseSection(
   key: SectionKey,
   browseId: string,
   fallbackSearchQuery: string,
-  limit = 10
+  limit = 10,
+  onError?: (reason: string) => void
 ): Promise<Song[]> {
   try {
     const data = await callYtMusicProxy({ action: 'browse', browseId });
     const parsed = collectSongsFromInnerTube(data, key, CATEGORY_COVERS[key], limit);
     if (parsed.length >= 3) return parsed;
-  } catch {
-    // Fall through to category search
+  } catch (err) {
+    onError?.(formatFallbackError(err));
   }
-  return fetchInnerTubeSectionSearch(key, fallbackSearchQuery, limit);
+  return fetchInnerTubeSectionSearch(key, fallbackSearchQuery, limit, onError);
 }
 
 /**
@@ -716,13 +729,18 @@ export async function fetchHomeSectionsFromYTMusic(
     }
   }
 
+  let lastError = '';
+  const recordError = (reason: string) => {
+    if (!lastError && reason) lastError = reason;
+  };
+
   const [newReleases, trending, haryanvi, punjabi, hindi, phonk] = await Promise.all([
-    fetchInnerTubeBrowseSection('new_releases', 'FEmusic_new_releases', 'new Hindi Punjabi English songs', 10),
-    fetchInnerTubeBrowseSection('trending', 'FEmusic_charts', 'trending songs India', 10),
-    fetchInnerTubeSectionSearch('haryanvi', 'latest Haryanvi song', 10),
-    fetchInnerTubeSectionSearch('punjabi', 'new Punjabi song', 10),
-    fetchInnerTubeSectionSearch('bollywood', 'latest Hindi song', 10),
-    fetchInnerTubeSectionSearch('phonk', 'phonk', 10),
+    fetchInnerTubeBrowseSection('new_releases', 'FEmusic_new_releases', 'new Hindi Punjabi English songs', 10, recordError),
+    fetchInnerTubeBrowseSection('trending', 'FEmusic_charts', 'trending songs India', 10, recordError),
+    fetchInnerTubeSectionSearch('haryanvi', 'latest Haryanvi song', 10, recordError),
+    fetchInnerTubeSectionSearch('punjabi', 'new Punjabi song', 10, recordError),
+    fetchInnerTubeSectionSearch('bollywood', 'latest Hindi song', 10, recordError),
+    fetchInnerTubeSectionSearch('phonk', 'phonk', 10, recordError),
   ]);
 
   const englishFallback = CATALOG_SECTIONS.find((s) => s.key === 'english');
@@ -789,6 +807,10 @@ export async function fetchHomeSectionsFromYTMusic(
     };
   }
 
+  const fallbackNote = lastError
+    ? `Showing saved songs · ${lastError}`
+    : 'Showing saved songs';
+
   // Fallback (a): GitHub songs.json for Latest Songs
   const githubSongs = await fetchGitHubFallbackSongs();
   const staleCache = getHomeCacheEntry();
@@ -809,7 +831,7 @@ export async function fetchHomeSectionsFromYTMusic(
       sections: combined,
       source: 'github',
       usedFallback: true,
-      note: 'Showing saved songs',
+      note: fallbackNote,
     };
   }
 
@@ -819,7 +841,7 @@ export async function fetchHomeSectionsFromYTMusic(
       sections: staleCache.data,
       source: 'cache',
       usedFallback: true,
-      note: 'Showing saved songs',
+      note: fallbackNote,
     };
   }
 
@@ -832,7 +854,7 @@ export async function fetchHomeSectionsFromYTMusic(
         sections: ytHome.sections,
         source: 'youtube',
         usedFallback: true,
-        note: 'Showing saved songs',
+        note: fallbackNote,
       };
     }
   }
@@ -842,6 +864,6 @@ export async function fetchHomeSectionsFromYTMusic(
     sections: CATALOG_SECTIONS,
     source: 'catalog',
     usedFallback: true,
-    note: 'Showing saved songs',
+    note: fallbackNote,
   };
 }

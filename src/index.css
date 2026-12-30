@@ -2,6 +2,12 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  --bg: #06131c;
+  --surface: #0a101c;
+  --primary: #22d3ee;
+  --accent: #22d3ee;
+  --text: #f8fafc;
+  --accent-text: #061016;
   --glass-opacity: 0.24;
   --glass-blur: 24px;
   --glass-radius: 26px;
@@ -148,7 +154,7 @@ svg.lucide {
 
 .accent-button {
   background: var(--accent-gradient);
-  color: #061016;
+  color: var(--accent-text, #061016);
   box-shadow:
     0 8px 24px -6px rgba(var(--accent-rgb), calc(0.35 + var(--glass-border-glow) * 0.4)),
     inset 0 1px 0 0 rgba(255, 255, 255, 0.45);
@@ -157,6 +163,55 @@ svg.lucide {
 
 .accent-button:active {
   transform: scale(0.95);
+}
+
+/* Signature visual touches for special themes */
+.theme-matrix .liquid-glass,
+.theme-matrix .liquid-glass-strong,
+.theme-matrix .liquid-glass-subtle {
+  border-color: rgba(0, 255, 65, 0.42);
+  box-shadow:
+    inset 0 1px 0 0 rgba(0, 255, 65, 0.2),
+    0 0 14px -4px rgba(0, 255, 65, 0.32);
+}
+
+.theme-matrix .font-display {
+  letter-spacing: 0.03em;
+}
+
+.theme-synthwave .liquid-glass,
+.theme-synthwave .liquid-glass-strong {
+  border-color: rgba(255, 46, 151, 0.45);
+  box-shadow:
+    inset 0 1px 0 0 rgba(0, 240, 255, 0.26),
+    0 0 20px -4px rgba(255, 46, 151, 0.45),
+    0 12px 32px -12px rgba(0, 0, 0, 0.55);
+}
+
+.theme-sakura .liquid-glass,
+.theme-sakura .liquid-glass-strong,
+.theme-sakura .liquid-glass-subtle {
+  border-color: rgba(255, 107, 157, 0.28);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+    0 10px 28px -12px rgba(255, 107, 157, 0.3);
+}
+
+.theme-gameboy .liquid-glass,
+.theme-gameboy .liquid-glass-strong,
+.theme-gameboy .liquid-glass-subtle,
+.theme-gameboy .liquid-glass-button {
+  border-width: 2px;
+  border-color: #0F380F;
+  border-radius: 4px !important;
+  box-shadow: 3px 3px 0 0 rgba(15, 56, 15, 0.65);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.theme-gameboy .font-display {
+  font-size: 0.92em;
+  letter-spacing: -0.02em;
 }
 
 .glass-text-primary { color: var(--text-primary); }

@@ -240,8 +240,10 @@ export function LiveBackground({ settings, currentSong }: LiveBackgroundProps) {
         style={{
           background:
             settings.themeMode === 'light'
-              ? `linear-gradient(180deg, rgba(255,255,255,${Math.max(0.18, 0.55 - darknessAlpha * 0.45)}) 0%, rgba(var(--accent-rgb), 0.14) 55%, rgba(15,23,42,${darknessAlpha * 0.4}) 100%)`
-              : `linear-gradient(180deg, rgba(var(--accent-rgb), 0.12) 0%, rgba(6,10,18,${darknessAlpha}) 58%, rgba(4,6,12,${Math.min(0.92, darknessAlpha + 0.24)}) 100%)`,
+              ? preset.id === 'gameboy' || preset.id === 'sakura'
+                ? 'linear-gradient(180deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0) 60%, rgba(0,0,0,0.04) 100%)'
+                : `linear-gradient(180deg, rgba(255,255,255,${Math.max(0.18, 0.55 - darknessAlpha * 0.45)}) 0%, rgba(var(--accent-rgb), 0.14) 55%, rgba(15,23,42,${darknessAlpha * 0.4}) 100%)`
+              : `linear-gradient(180deg, rgba(var(--accent-rgb), 0.1) 0%, rgba(6,10,18,${darknessAlpha}) 58%, rgba(4,6,12,${Math.min(0.86, darknessAlpha + 0.18)}) 100%)`,
         }}
       />
     </div>

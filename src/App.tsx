@@ -271,21 +271,32 @@ export default function App() {
     const animMs =
       settings.animSpeed === 'slow' ? '440ms' : settings.animSpeed === 'fast' ? '150ms' : '260ms';
 
-    const useGradient = Boolean(activeSeasonal) || settings.gradientEnabled;
+    const useCustomGradient = Boolean(activeSeasonal) || settings.gradientEnabled;
     const gradC1 = activeSeasonal
       ? activeSeasonal.color1
-      : useGradient
+      : useCustomGradient
         ? settings.gradientColor1
-        : effectiveAccentColor;
+        : theme.primary;
     const gradC2 = activeSeasonal
       ? activeSeasonal.color2
-      : useGradient
+      : useCustomGradient
         ? settings.gradientColor2
         : effectiveAccentColor;
-    const accentGradient = useGradient
+    const accentGradient = useCustomGradient
       ? `linear-gradient(135deg, ${gradC1}, ${gradC2})`
-      : effectiveAccentColor;
+      : theme.accentGradient && !settings.dynamicColor
+        ? theme.accentGradient
+        : effectiveAccentColor;
 
+    const displayFont = theme.fontDisplay ?? font.displayFont;
+    const bodyFont = theme.fontBody ?? font.bodyFont;
+
+    root.style.setProperty('--bg', activeSeasonal ? theme.bg : theme.bg);
+    root.style.setProperty('--surface', theme.surface);
+    root.style.setProperty('--primary', theme.primary);
+    root.style.setProperty('--accent', effectiveAccentColor);
+    root.style.setProperty('--text', theme.text);
+    root.style.setProperty('--accent-text', theme.buttonTextColor ?? '#061016');
     root.style.setProperty('--glass-opacity', String(settings.glassOpacity));
     root.style.setProperty('--glass-blur', `${settings.blurAmount}px`);
     root.style.setProperty('--glass-radius', `${settings.cornerRadius}px`);
@@ -298,8 +309,8 @@ export default function App() {
     root.style.setProperty('--grad-c2', gradC2);
     root.style.setProperty('--accent-gradient', accentGradient);
     root.style.setProperty('--logo-glow-color', settings.logoGlowColor || effectiveAccentColor);
-    root.style.setProperty('--font-display', font.displayFont);
-    root.style.setProperty('--font-body', font.bodyFont);
+    root.style.setProperty('--font-display', displayFont);
+    root.style.setProperty('--font-body', bodyFont);
     root.style.setProperty('--font-scale', String(settings.fontSizeScale));
     root.style.setProperty('--nav-scale', String(settings.navScale));
     root.style.setProperty('--icon-scale', String(settings.iconScale));
@@ -321,10 +332,23 @@ export default function App() {
     else if (settings.iconStyle === 'minimal-thin') root.classList.add('icons-minimal-thin');
     else if (settings.iconStyle === 'neon-glow') root.classList.add('icons-neon-glow');
 
+    root.classList.remove('theme-synthwave', 'theme-matrix', 'theme-sakura', 'theme-gameboy');
+    if (theme.rootClass) {
+      root.classList.add(theme.rootClass);
+    }
+
+    root.style.setProperty('--text-primary', theme.text);
+    root.style.setProperty('--text-secondary', theme.textSecondary);
+    root.style.setProperty(
+      '--text-muted',
+      theme.textMuted ?? (theme.themeMode === 'light' ? 'rgba(15, 23, 42, 0.58)' : 'rgba(226, 232, 240, 0.56)')
+    );
+    root.style.setProperty('--glass-border-rgb', theme.glassBorderRgb ?? '255, 255, 255');
+
     if (settings.themeMode === 'light') {
       root.classList.remove('dark');
       root.classList.add('light-glass');
-      root.style.setProperty('--glass-surface-rgb', '248, 250, 252');
+      root.style.setProperty('--glass-surface-rgb', theme.themeMode === 'light' ? theme.glassSurfaceRgb : '248, 250, 252');
     } else {
       root.classList.add('dark');
       root.classList.remove('light-glass');
@@ -868,6 +892,8 @@ export default function App() {
     setSettings((prev) => ({
       ...prev,
       themePreset: theme.id,
+      seasonalTheme: 'none',
+      gradientEnabled: false,
       accentColor: theme.accentColor,
       dynamicColor: false,
       themeMode: theme.themeMode,
@@ -875,6 +901,7 @@ export default function App() {
       bgDarkness: theme.bgDarkness,
       borderGlow: theme.borderGlow,
       glassOpacity: theme.glassOpacity,
+      cornerRadius: theme.cornerRadius ?? 26,
       bgMode: prev.bgMode === 'photo' ? 'gradient' : prev.bgMode,
     }));
   }, []);
@@ -932,7 +959,10 @@ export default function App() {
     activePlayer.duration > 0 ? Math.min(1, activePlayer.currentTime / activePlayer.duration) : 0;
 
   return (
-    <div className="relative min-h-full w-full overflow-x-hidden bg-[#06090f]">
+    <div
+      className="relative min-h-full w-full overflow-x-hidden transition-colors duration-500"
+      style={{ backgroundColor: 'var(--bg)' }}
+    >
       {/* Single persistent YouTube IFrame Player mount (sized >=240px so WebView won't throttle it) */}
       <div
         ref={ytPlayer.containerRef}
@@ -941,13 +971,24 @@ export default function App() {
       />
 
       {/* Full-bleed desktop ambience */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <img
-          src={settings.backgroundImage || DEFAULT_WALLPAPER}
-          alt=""
-          className="h-full w-full scale-110 object-cover blur-[38px] brightness-[0.4] saturate-125"
+      {settings.themeMode === 'dark' ? (
+        <div className="pointer-events-none fixed inset-0 overflow-hidden">
+          <img
+            src={settings.backgroundImage || DEFAULT_WALLPAPER}
+            alt=""
+            className="h-full w-full scale-110 object-cover blur-[38px] brightness-[0.36] saturate-125"
+          />
+          <div
+            className="absolute inset-0 opacity-65 transition-colors duration-500"
+            style={{ backgroundColor: 'var(--bg)' }}
+          />
+        </div>
+      ) : (
+        <div
+          className="pointer-events-none fixed inset-0 transition-colors duration-500"
+          style={{ backgroundColor: 'var(--bg)' }}
         />
-      </div>
+      )}
 
       {/* Centered mobile-first iPhone app viewport */}
       <div className="relative mx-auto flex min-h-screen w-full max-w-[430px] flex-col overflow-x-hidden shadow-[0_0_80px_rgba(0,0,0,0.65)]">

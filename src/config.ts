@@ -34,13 +34,11 @@ export const VERSION_CHECK_URL =
 
 /**
  * =========================================================================
- *  VERCEL API BASE URL (Required for Capacitor Android APK)
- *  Paste your deployed Vercel URL below (without trailing slash), e.g.:
- *  export const API_BASE_URL = 'https://your-echoglass-app.vercel.app';
+ *  VERCEL API BASE URL (Used by Capacitor Android APK)
  *  In web preview / AI Studio, relative '/api/...' is used automatically.
  * =========================================================================
  */
-export const API_BASE_URL = 'PASTE_YOUR_VERCEL_URL_HERE';
+export const API_BASE_URL = "https://echo-glass.vercel.app";
 
 export const APP_ICON_URL = '/icons/icon-512x512.png';
 export const DEFAULT_WALLPAPER = '/src/assets/images/echoglass_wallpaper_1798534050292.jpg';
@@ -229,8 +227,10 @@ function isCapacitorRuntime(): boolean {
     return true;
   }
   return (
-    window.location.hostname === 'localhost' &&
-    Boolean((window as { EchoGlassNative?: unknown }).EchoGlassNative)
+    window.location.origin === 'https://localhost' ||
+    window.location.origin === 'http://localhost' ||
+    (window.location.hostname === 'localhost' &&
+      Boolean((window as { EchoGlassNative?: unknown }).EchoGlassNative))
   );
 }
 
@@ -244,17 +244,6 @@ export function getApiUrl(path: string): string {
     return normalizedPath;
   }
 
-  const envUrl = String(
-    (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL ?? ''
-  ).trim();
-  const rawBase = (envUrl || API_BASE_URL || '').trim();
-  if (!rawBase || rawBase.includes('PASTE_YOUR_VERCEL_URL_HERE')) {
-    return normalizedPath;
-  }
-
-  const cleanBase = rawBase.replace(/\/+$/, '');
-  if (!/^https?:\/\/[^\s/]+/i.test(cleanBase)) {
-    return normalizedPath;
-  }
+  const cleanBase = API_BASE_URL.trim().replace(/\/+$/, '');
   return `${cleanBase}${normalizedPath}`;
 }

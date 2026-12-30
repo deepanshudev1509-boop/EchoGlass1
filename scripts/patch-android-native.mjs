@@ -15,8 +15,19 @@ function patchGradle(filePath) {
     { key: 'androidx.palette:palette:', line: '    implementation "androidx.palette:palette:1.0.0"' },
   ];
 
+  const TARGET_VERSION_CODE = 3;
+  const versionMatch = content.match(/versionCode\s+(\d+)/);
+  if (versionMatch) {
+    const currentCode = Number(versionMatch[1]);
+    if (currentCode < TARGET_VERSION_CODE) {
+      content = content.replace(/versionCode\s+\d+/, `versionCode ${TARGET_VERSION_CODE}`);
+      console.log(`Bumped Android versionCode from ${currentCode} to ${TARGET_VERSION_CODE}.`);
+    }
+  }
+
   const missing = depsToEnsure.filter((d) => !content.includes(d.key));
   if (missing.length === 0) {
+    fs.writeFileSync(filePath, content, 'utf8');
     console.log('Gradle dependencies already present.');
     return;
   }

@@ -459,33 +459,38 @@ export function CustomizeStudio({
         </div>
       )}
 
-      {/* 1. THEME PRESETS (Round swatches + Dynamic Color toggle) */}
+      {/* 1. THEME MODE (HUD cards with 3-color dots + Dynamic Color toggle) */}
       {show('themes') && (
         <section className="liquid-glass space-y-3.5 p-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display glass-text-primary text-[15px] font-semibold">
-              Theme Presets
-            </h2>
+            <div>
+              <h2 className="font-display glass-text-primary text-[15px] font-semibold uppercase tracking-wide">
+                Theme Mode
+              </h2>
+              <p className="glass-text-muted text-[11px]">
+                {THEME_PRESETS.length} styles · Saved automatically
+              </p>
+            </div>
             <button
               type="button"
               role="switch"
               aria-checked={settings.dynamicColor}
               onClick={() => onUpdate({ dynamicColor: !settings.dynamicColor })}
-              className="flex items-center gap-2 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors"
+              className="flex shrink-0 items-center gap-2 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors"
               style={{
                 background: settings.dynamicColor
                   ? 'rgba(var(--accent-rgb), 0.2)'
-                  : 'rgba(255,255,255,0.06)',
+                  : 'color-mix(in srgb, var(--text) 7%, transparent)',
                 borderColor: settings.dynamicColor
                   ? 'var(--accent-color)'
-                  : 'rgba(255,255,255,0.16)',
+                  : 'color-mix(in srgb, var(--text) 16%, transparent)',
                 color: settings.dynamicColor ? 'var(--accent-color)' : 'var(--text-secondary)',
               }}
             >
               <span>Song Color: {settings.dynamicColor ? 'ON' : 'OFF'}</span>
             </button>
           </div>
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
             {THEME_PRESETS.map((preset) => {
               const active =
                 !settings.dynamicColor &&
@@ -496,24 +501,105 @@ export function CustomizeStudio({
                   key={preset.id}
                   type="button"
                   onClick={() => onApplyTheme(preset.id)}
-                  className="flex flex-col items-center gap-1.5 rounded-2xl border p-2.5 text-center transition-all active:scale-95"
+                  aria-pressed={active}
+                  className="group relative flex flex-col gap-2 rounded-2xl border p-2.5 text-left transition-all duration-200 active:scale-[0.97]"
                   style={{
-                    background: active ? 'rgba(var(--accent-rgb), 0.18)' : 'rgba(255,255,255,0.05)',
-                    borderColor: active ? 'var(--accent-color)' : 'rgba(255,255,255,0.14)',
+                    background: active
+                      ? `color-mix(in srgb, ${preset.primary} 15%, var(--surface))`
+                      : 'color-mix(in srgb, var(--text) 5%, transparent)',
+                    borderColor: active
+                      ? preset.primary
+                      : 'color-mix(in srgb, var(--text) 14%, transparent)',
+                    boxShadow: active
+                      ? `0 0 0 1px ${preset.primary}, 0 0 18px -2px ${preset.primary}, 0 0 28px -8px ${preset.accentColor}`
+                      : 'none',
                   }}
                 >
-                  <span
-                    className="h-11 w-11 rounded-full border border-white/35 transition-shadow"
+                  {/* Mini HUD preview screen */}
+                  <div
+                    className="relative flex h-14 w-full flex-col justify-between overflow-hidden rounded-xl border p-2"
                     style={{
-                      background: preset.swatch,
-                      boxShadow: active
-                        ? `0 0 0 2px #fff, 0 0 16px ${preset.accentColor}`
-                        : '0 4px 12px rgba(0,0,0,0.35)',
+                      background: preset.gradient,
+                      borderColor: active
+                        ? `color-mix(in srgb, ${preset.primary} 65%, transparent)`
+                        : 'rgba(255,255,255,0.16)',
                     }}
-                  />
-                  <span className="glass-text-primary line-clamp-2 text-[10.5px] font-semibold leading-tight">
-                    {preset.name}
-                  </span>
+                  >
+                    {/* Soft accent glow in corner */}
+                    <span
+                      className="pointer-events-none absolute -right-4 -top-4 h-12 w-12 rounded-full opacity-55 blur-md"
+                      style={{ background: preset.accentGradient ?? preset.accentColor }}
+                    />
+                    {/* Top row: 3 HUD color dots + active indicator */}
+                    <div className="relative z-10 flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
+                        {preset.dots.map((dot, idx) => (
+                          <span
+                            key={`${preset.id}-dot-${idx}`}
+                            className="h-2.5 w-2.5 rounded-full border border-white/45"
+                            style={{
+                              backgroundColor: dot,
+                              boxShadow: active && idx > 0 ? `0 0 8px ${dot}` : '0 1px 2px rgba(0,0,0,0.4)',
+                            }}
+                          />
+                        ))}
+                      </div>
+                      {active && (
+                        <span
+                          className="h-1.5 w-4 rounded-full"
+                          style={{
+                            background: preset.accentGradient ?? preset.primary,
+                            boxShadow: `0 0 8px ${preset.primary}`,
+                          }}
+                        />
+                      )}
+                    </div>
+                    {/* Bottom row: mini player bar HUD hint */}
+                    <div className="relative z-10 flex items-center justify-between gap-2">
+                      <div
+                        className="h-1.5 flex-1 overflow-hidden rounded-full"
+                        style={{ backgroundColor: 'rgba(255,255,255,0.2)' }}
+                      >
+                        <div
+                          className="h-full w-3/5 rounded-full"
+                          style={{ background: preset.accentGradient ?? preset.primary }}
+                        />
+                      </div>
+                      <span
+                        className="h-3 w-3 shrink-0 rounded-full"
+                        style={{ background: preset.primary }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Theme name + subtitle */}
+                  <div className="flex items-center justify-between gap-1.5 px-0.5">
+                    <div className="min-w-0">
+                      <p
+                        className="truncate text-[11px] font-bold leading-tight tracking-wide"
+                        style={{
+                          color: 'var(--text)',
+                          fontFamily: preset.fontDisplay ?? 'inherit',
+                        }}
+                      >
+                        {preset.name}
+                      </p>
+                      <p
+                        className="truncate text-[9.5px] uppercase tracking-wider"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        {preset.subtitle ?? (preset.themeMode === 'light' ? 'Light Mode' : 'Dark Mode')}
+                      </p>
+                    </div>
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full transition-opacity"
+                      style={{
+                        backgroundColor: preset.primary,
+                        opacity: active ? 1 : 0.35,
+                        boxShadow: active ? `0 0 8px ${preset.primary}` : 'none',
+                      }}
+                    />
+                  </div>
                 </button>
               );
             })}
