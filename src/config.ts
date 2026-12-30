@@ -32,6 +32,16 @@ export const APP_VERSION = '1.0.0';
 export const VERSION_CHECK_URL =
   'https://raw.githubusercontent.com/deepanshudev1509-boop/EchoGlass1/main/version.json';
 
+/**
+ * =========================================================================
+ *  VERCEL API BASE URL (Required for Capacitor Android APK)
+ *  Paste your deployed Vercel URL below (without trailing slash), e.g.:
+ *  export const API_BASE_URL = 'https://your-echoglass-app.vercel.app';
+ *  In web preview / AI Studio, relative '/api/...' is used automatically.
+ * =========================================================================
+ */
+export const API_BASE_URL = 'PASTE_YOUR_VERCEL_URL_HERE';
+
 export const APP_ICON_URL = '/icons/icon-512x512.png';
 export const DEFAULT_WALLPAPER = '/src/assets/images/echoglass_wallpaper_1798534050292.jpg';
 
@@ -205,4 +215,46 @@ export function getYouTubeApiKeys(overrideRaw?: string): string[] {
 
 export function getActiveYouTubeApiKey(): string {
   return getYouTubeApiKeys()[0] ?? '';
+}
+
+function isCapacitorRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  if (cap?.isNativePlatform?.()) return true;
+  if (
+    window.location.protocol === 'capacitor:' ||
+    window.location.protocol === 'ionic:' ||
+    window.location.protocol === 'file:'
+  ) {
+    return true;
+  }
+  return (
+    window.location.hostname === 'localhost' &&
+    Boolean((window as { EchoGlassNative?: unknown }).EchoGlassNative)
+  );
+}
+
+/**
+ * Resolves '/api/...' paths: uses relative paths in web preview/dev and
+ * switches to the absolute Vercel deployment URL inside the Capacitor APK.
+ */
+export function getApiUrl(path: string): string {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  if (!isCapacitorRuntime()) {
+    return normalizedPath;
+  }
+
+  const envUrl = String(
+    (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL ?? ''
+  ).trim();
+  const rawBase = (envUrl || API_BASE_URL || '').trim();
+  if (!rawBase || rawBase.includes('PASTE_YOUR_VERCEL_URL_HERE')) {
+    return normalizedPath;
+  }
+
+  const cleanBase = rawBase.replace(/\/+$/, '');
+  if (!/^https?:\/\/[^\s/]+/i.test(cleanBase)) {
+    return normalizedPath;
+  }
+  return `${cleanBase}${normalizedPath}`;
 }

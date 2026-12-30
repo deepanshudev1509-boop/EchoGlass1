@@ -1,6 +1,7 @@
 interface ProxyRequest {
   method?: string;
   body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
 }
 
 interface ProxyResponse {
@@ -8,6 +9,23 @@ interface ProxyResponse {
   json: (payload: unknown) => unknown;
   setHeader: (name: string, value: string) => unknown;
   end?: (chunk?: string) => unknown;
+}
+
+const ALLOWED_CORS_ORIGINS = new Set([
+  'capacitor://localhost',
+  'https://localhost',
+  'http://localhost',
+  'ionic://localhost',
+]);
+
+function resolveAllowedOrigin(req: ProxyRequest): string | null {
+  const raw = req.headers?.origin ?? req.headers?.Origin;
+  const origin = Array.isArray(raw) ? raw[0] : raw;
+  if (!origin || typeof origin !== 'string') return null;
+  const trimmed = origin.trim();
+  if (ALLOWED_CORS_ORIGINS.has(trimmed)) return trimmed;
+  if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(trimmed)) return trimmed;
+  return null;
 }
 
 type AllowedAction = 'search' | 'browse';
@@ -54,6 +72,15 @@ function parseBody(raw: unknown): Record<string, unknown> | null {
 export default async function handler(req: ProxyRequest, res: ProxyResponse) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Vary', 'Origin');
+
+  const allowedOrigin = resolveAllowedOrigin(req);
+  if (allowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
+    res.setHeader('Access-Control-Max-Age', '86400');
+  }
 
   if (req.method === 'OPTIONS') {
     res.setHeader('Allow', 'POST, OPTIONS');

@@ -2,6 +2,7 @@ import {
   CATEGORY_COVERS,
   GITHUB_SONGS_JSON_URL,
   STORAGE_KEYS,
+  getApiUrl,
   getYouTubeApiKeys,
 } from '../config';
 import { ALL_CATALOG_SONGS, CATALOG_SECTIONS } from '../data/catalog';
@@ -419,14 +420,14 @@ function collectSongsFromInnerTube(
   return results;
 }
 
-/** Calls ONLY the local /api/ytmusic proxy — never music.youtube.com directly. */
+/** Calls ONLY the /api/ytmusic proxy (absolute Vercel URL in Capacitor APK, relative path on web). */
 async function callYtMusicProxy(payload: {
   action: 'search' | 'browse';
   query?: string;
   browseId?: string;
   params?: string;
 }): Promise<unknown> {
-  const res = await fetch('/api/ytmusic', {
+  const res = await fetch(getApiUrl('/api/ytmusic'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
