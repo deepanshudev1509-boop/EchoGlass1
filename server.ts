@@ -4,6 +4,8 @@ import express from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import ytMusicHandler from './api/ytmusic.ts';
+import trackHandler from './api/track.ts';
+import adminStatsHandler from './api/admin-stats.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
@@ -16,6 +18,15 @@ async function startServer() {
   // Mount YouTube Music InnerTube proxy route
   app.all('/api/ytmusic', async (req, res) => {
     await ytMusicHandler(req, res);
+  });
+
+  // Mount anonymous install tracking and protected admin stats routes
+  app.all('/api/track', async (req, res) => {
+    await trackHandler(req, res);
+  });
+
+  app.all('/api/admin-stats', async (req, res) => {
+    await adminStatsHandler(req, res);
   });
 
   if (isProd) {

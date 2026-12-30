@@ -53,6 +53,7 @@ import {
   dismissUpdateFor24Hours,
   type UpdateManifest,
 } from './services/updateCheck';
+import { trackAppOpen } from './services/installTracker';
 import type {
   AppSettings,
   CatalogSection,
@@ -190,6 +191,11 @@ export default function App() {
     }, 400);
     return () => window.clearTimeout(timer);
   }, [settings]);
+
+  // Silent anonymous install/open ping once per app open
+  useEffect(() => {
+    void trackAppOpen();
+  }, []);
 
   // Silent update check once per 24 hours on app open
   useEffect(() => {

@@ -180,6 +180,8 @@ export const STORAGE_KEYS = {
   updateLastCheck: 'echoglass_update_last_check_v1',
   updateDismissedAt: 'echoglass_update_dismissed_at_v1',
   notifPermissionAsked: 'echoglass_notif_prompt_asked_v1',
+  installDeviceId: 'echoglass_device_id_v1',
+  installFirstOpen: 'echoglass_first_open_v1',
 } as const;
 
 /** Parses one or multiple YouTube Data API keys (comma/newline separated) for automatic rotation. */
