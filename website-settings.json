@@ -1,0 +1,18 @@
+{
+  "light": {
+    "enabled": true,
+    "style": "rotating-beams",
+    "color": "rainbow",
+    "speed": 0.7,
+    "brightness": 0.5
+  },
+  "announcement": {
+    "enabled": false,
+    "text": ""
+  },
+  "countdown": {
+    "targetDate": "2026-12-30T10:59",
+    "label": ""
+  },
+  "screenshotOrder": []
+}
