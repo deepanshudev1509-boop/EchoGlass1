@@ -460,17 +460,23 @@ public class EchoGlassBridge {
             ? new String[0]
             : cleanArtist.toLowerCase().replaceAll("[^a-z0-9\\s]", " ").trim().split("\\s+");
 
-        for (String q : queries) {
-            HttpURLConnection conn = null;
-            try {
-                String encoded = java.net.URLEncoder.encode(q, "UTF-8");
-                URL url = new URL("https://saavn.sumit.co/api/search/songs?query=" + encoded + "&limit=6");
-                conn = (HttpURLConnection) url.openConnection();
-                conn.setRequestMethod("GET");
-                conn.setConnectTimeout(8000);
-                conn.setReadTimeout(9000);
-                conn.setRequestProperty("Accept", "application/json");
-                if (conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) continue;
+        String[] saavnMirrors = new String[]{
+            "https://saavn-api-tau.vercel.app",
+            "https://jiosavan-api-with-playlist.vercel.app",
+            "https://saavn.sumit.co"
+        };
+        for (String mirror : saavnMirrors) {
+            for (String q : queries) {
+                HttpURLConnection conn = null;
+                try {
+                    String encoded = java.net.URLEncoder.encode(q, "UTF-8");
+                    URL url = new URL(mirror + "/api/search/songs?query=" + encoded + "&limit=6");
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setRequestMethod("GET");
+                    conn.setConnectTimeout(8000);
+                    conn.setReadTimeout(9000);
+                    conn.setRequestProperty("Accept", "application/json");
+                    if (conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) break;
 
                 StringBuilder sb = new StringBuilder();
                 try (BufferedReader br = new BufferedReader(
@@ -558,9 +564,10 @@ public class EchoGlassBridge {
                 }
                 if (bestUrl != null) return bestUrl;
             } catch (Exception ignored) {
-                // try next query
+                break; // try next mirror
             } finally {
                 if (conn != null) conn.disconnect();
+            }
             }
         }
         return null;

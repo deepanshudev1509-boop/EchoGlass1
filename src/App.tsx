@@ -40,12 +40,14 @@ import {
 } from './services/localSongs';
 import {
   downloadSongForOffline,
+  formatDownloadError,
   formatStorageSummary,
   loadDownloadsMeta,
   metaToOfflineSong,
   removeDownloadedSong,
   syncDownloadsMetaWithDb,
   type DownloadedSongMeta,
+  type FormattedDownloadError,
 } from './services/downloads';
 import { resolveActiveAppIconUrl } from './data/appIcons';
 import type { DownloadState } from './components/DownloadButton';
@@ -190,7 +192,8 @@ export default function App() {
   const [pickerSong, setPickerSong] = useState<Song | null>(null);
   const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
   const playbackNoticeTimerRef = useRef<number | null>(null);
-  const [downloadErrorVisible, setDownloadErrorVisible] = useState(false);
+  const [downloadErrorInfo, setDownloadErrorInfo] = useState<FormattedDownloadError | null>(null);
+  const [downloadErrorCopied, setDownloadErrorCopied] = useState(false);
   const downloadErrorTimerRef = useRef<number | null>(null);
   const [exitToastVisible, setExitToastVisible] = useState(false);
   const exitToastTimerRef = useRef<number | null>(null);
@@ -720,23 +723,59 @@ export default function App() {
   }, []);
 
   const dismissDownloadError = useCallback(() => {
-    setDownloadErrorVisible(false);
+    setDownloadErrorInfo(null);
+    setDownloadErrorCopied(false);
     if (downloadErrorTimerRef.current !== null) {
       window.clearTimeout(downloadErrorTimerRef.current);
       downloadErrorTimerRef.current = null;
     }
   }, []);
 
-  const showDownloadError = useCallback(() => {
-    setDownloadErrorVisible(true);
+  const showDownloadError = useCallback((info: FormattedDownloadError) => {
+    setDownloadErrorCopied(false);
+    setDownloadErrorInfo(info);
     if (downloadErrorTimerRef.current !== null) {
       window.clearTimeout(downloadErrorTimerRef.current);
     }
     downloadErrorTimerRef.current = window.setTimeout(() => {
-      setDownloadErrorVisible(false);
+      setDownloadErrorInfo(null);
+      setDownloadErrorCopied(false);
       downloadErrorTimerRef.current = null;
-    }, 3000);
+    }, 15000);
   }, []);
+
+  const handleCopyDownloadError = useCallback(async () => {
+    if (!downloadErrorInfo) return;
+    const text = downloadErrorInfo.copyText;
+    let ok = false;
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
+      setDownloadErrorCopied(true);
+      window.setTimeout(() => setDownloadErrorCopied(false), 2000);
+    }
+  }, [downloadErrorInfo]);
 
   useEffect(() => {
     return () => {
@@ -791,12 +830,12 @@ export default function App() {
           return next;
         });
         showPlaybackNotice(`Downloaded "${song.title}" for offline play`);
-      } catch {
+      } catch (err) {
         setDownloadProgressMap((prev) => ({
           ...prev,
           [song.id]: { status: 'error', progress: 0 },
         }));
-        showDownloadError();
+        showDownloadError(formatDownloadError(err, song));
       }
     },
     [downloadedIdSet, downloadProgressMap, settings.downloadQuality, showPlaybackNotice, showDownloadError]
@@ -1622,26 +1661,48 @@ export default function App() {
         </div>
       )}
 
-      {/* Subtle download error glass bar just above the bottom navigation bar */}
-      {downloadErrorVisible && (
+      {/* Detailed download error glass bar just above the bottom navigation bar */}
+      {downloadErrorInfo && (
         <div
-          role="status"
-          aria-live="polite"
-          className={`pointer-events-none fixed inset-x-0 z-[120] mx-auto flex w-full max-w-[430px] justify-center px-4 ${
+          role="alert"
+          aria-live="assertive"
+          className={`pointer-events-none fixed inset-x-0 z-[120] mx-auto flex w-full max-w-[430px] justify-center px-3 ${
             fullPlayerOpen
-              ? 'bottom-[max(24px,env(safe-area-inset-bottom))]'
+              ? 'bottom-[max(20px,env(safe-area-inset-bottom))]'
               : currentSong
               ? 'bottom-[calc(max(14px,env(safe-area-inset-bottom))+144px)]'
               : 'bottom-[calc(max(14px,env(safe-area-inset-bottom))+76px)]'
           }`}
         >
-          <button
-            type="button"
-            onClick={dismissDownloadError}
-            className="pointer-events-auto rounded-full border border-white/15 bg-black/50 px-3.5 py-1.5 text-[11px] font-medium text-white/95 shadow-lg backdrop-blur-xl transition active:scale-[0.98]"
-          >
-            Couldn&apos;t download this song. Try another one.
-          </button>
+          <div className="pointer-events-auto flex w-full flex-col gap-2 rounded-2xl border border-rose-400/35 bg-black/80 px-3.5 py-2.5 text-white shadow-2xl backdrop-blur-xl">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                  Error: {downloadErrorInfo.code}
+                </p>
+                <p className="break-words text-[11px] leading-snug text-white/95">
+                  {downloadErrorInfo.message}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={dismissDownloadError}
+                aria-label="Close error"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-bold text-white/80 hover:bg-white/20"
+              >
+                ×
+              </button>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleCopyDownloadError}
+                className="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[10.5px] font-semibold text-white transition active:scale-95"
+              >
+                {downloadErrorCopied ? 'Copied!' : 'Copy Error'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

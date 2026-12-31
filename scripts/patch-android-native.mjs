@@ -50,6 +50,8 @@ function patchManifest(filePath) {
   let content = fs.readFileSync(filePath, 'utf8');
 
   const permissions = [
+    'android.permission.INTERNET',
+    'android.permission.ACCESS_NETWORK_STATE',
     'android.permission.FOREGROUND_SERVICE',
     'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
     'android.permission.POST_NOTIFICATIONS',
@@ -67,6 +69,14 @@ function patchManifest(filePath) {
       throw new Error('Invalid AndroidManifest.xml: missing </manifest>');
     }
     content = content.slice(0, manifestClose) + lines + '\n' + content.slice(manifestClose);
+  }
+
+  // Ensure cleartext traffic is allowed for redirected media streams on Android APK
+  if (!content.includes('android:usesCleartextTraffic=')) {
+    content = content.replace(
+      /<application\b/i,
+      '<application\n        android:usesCleartextTraffic="true"'
+    );
   }
 
   // Ensure MainActivity stays singleTask so tapping the notification returns cleanly

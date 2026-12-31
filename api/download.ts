@@ -183,102 +183,122 @@ function tokenizeWords(raw: string): string[] {
     .filter((w) => w.length >= 2);
 }
 
+const SAAVN_API_BASES = [
+  'https://saavn-api-tau.vercel.app',
+  'https://jiosavan-api-with-playlist.vercel.app',
+  'https://saavn.sumit.co',
+];
+
 async function resolveFromSaavn(
   title: string,
   artist: string,
   quality: 'normal' | 'high'
 ): Promise<ResolvedStream | null> {
-  const cleanTitle = cleanTrackQuery(title);
+  const rawCleanedTitle = cleanTrackQuery(title).replace(/[–—]/g, ' - ');
   const cleanArtist = cleanTrackQuery(artist).split(/[,&]/)[0]?.trim() || '';
-  if (!cleanTitle) return null;
+  if (!rawCleanedTitle) return null;
+
+  const dashParts = rawCleanedTitle.split(' - ').map((p) => p.trim()).filter(Boolean);
+  const queryTitlePart = dashParts.length >= 2 ? dashParts[dashParts.length - 1] : rawCleanedTitle;
+  const queryArtistPart =
+    dashParts.length >= 2 ? `${dashParts[0]} ${cleanArtist}`.trim() : cleanArtist;
+  const flatTitle = rawCleanedTitle.replace(/\s+-\s+/g, ' ').trim();
 
   const queries = [
-    `${cleanTitle} ${cleanArtist}`.trim(),
-    cleanTitle,
+    `${queryTitlePart} ${dashParts.length >= 2 ? dashParts[0] : cleanArtist}`.trim(),
+    `${flatTitle} ${cleanArtist}`.trim(),
+    queryTitlePart,
+    flatTitle,
   ].filter((q, idx, arr) => q.length >= 2 && arr.indexOf(q) === idx);
 
-  const titleWords = tokenizeWords(cleanTitle);
-  const artistWords = tokenizeWords(cleanArtist);
+  const titleWords = tokenizeWords(queryTitlePart);
+  const artistWords = tokenizeWords(queryArtistPart);
 
-  for (const query of queries) {
-    try {
-      const res = await fetch(
-        `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&limit=6`,
-        {
-          headers: { Accept: 'application/json' },
-          signal: AbortSignal.timeout(7000),
-        }
-      );
-      if (!res.ok) continue;
-      const data = (await res.json()) as {
-        success?: boolean;
-        data?: {
-          results?: Array<{
-            name?: string;
-            artists?: { primary?: Array<{ name?: string }> };
-            downloadUrl?: Array<{ quality?: string; url?: string }>;
-          }>;
+  for (const base of SAAVN_API_BASES) {
+    for (const query of queries) {
+      try {
+        const res = await fetch(
+          `${base}/api/search/songs?query=${encodeURIComponent(query)}&limit=6`,
+          {
+            headers: { Accept: 'application/json' },
+            signal: AbortSignal.timeout(7000),
+          }
+        );
+        if (!res.ok) break; // mirror quota/down — jump to next mirror
+        const data = (await res.json()) as {
+          success?: boolean;
+          data?: {
+            results?: Array<{
+              name?: string;
+              artists?: { primary?: Array<{ name?: string }> };
+              downloadUrl?: Array<{ quality?: string; url?: string }>;
+            }>;
+          };
         };
-      };
-      const results = data?.data?.results || [];
-      let bestScore = -1;
-      let bestUrl = '';
+        const results = data?.data?.results || [];
+        let bestScore = -1;
+        let bestUrl = '';
 
-      for (const item of results) {
-        const candTitle = String(item.name || '').replace(/&amp;/gi, '&').toLowerCase();
-        const candArtists = (item.artists?.primary || [])
-          .map((a) => String(a.name || ''))
-          .join(' ')
-          .toLowerCase();
-        const urls = item.downloadUrl || [];
-        if (urls.length === 0) continue;
+        for (const item of results) {
+          const candTitle = String(item.name || '').replace(/&amp;/gi, '&').toLowerCase();
+          const candArtists = (item.artists?.primary || [])
+            .map((a) => String(a.name || ''))
+            .join(' ')
+            .toLowerCase();
+          const combined = `${candTitle} ${candArtists}`;
+          const urls = item.downloadUrl || [];
+          if (urls.length === 0) continue;
 
-        let titleMatches = 0;
-        for (const w of titleWords) {
-          if (candTitle.includes(w)) titleMatches++;
-        }
-        let artistMatches = 0;
-        for (const w of artistWords) {
-          if (candArtists.includes(w)) artistMatches++;
-        }
-        if (titleWords.length > 0 && titleMatches === 0) continue;
-        const score =
-          (titleMatches / Math.max(titleWords.length, 1)) * 10 +
-          (artistWords.length > 0 ? (artistMatches / artistWords.length) * 6 : 0) +
-          (candTitle === cleanTitle.toLowerCase() ? 3 : 0);
+          let pureTitleMatches = 0;
+          let titleMatches = 0;
+          for (const w of titleWords) {
+            if (candTitle.includes(w)) pureTitleMatches++;
+            if (combined.includes(w)) titleMatches++;
+          }
+          if (titleWords.length > 0 && pureTitleMatches === 0) continue;
+          let artistMatches = 0;
+          for (const w of artistWords) {
+            if (combined.includes(w)) artistMatches++;
+          }
+          const score =
+            (pureTitleMatches / Math.max(titleWords.length, 1)) * 8 +
+            (titleMatches / Math.max(titleWords.length, 1)) * 4 +
+            (artistWords.length > 0 ? (artistMatches / artistWords.length) * 6 : 0) +
+            (candTitle === queryTitlePart.toLowerCase() ? 3 : 0);
 
-        if (score > bestScore && score >= 5) {
-          const desired = quality === 'high' ? ['320kbps', '160kbps', '96kbps'] : ['160kbps', '96kbps', '320kbps'];
-          let pickedUrl = '';
-          for (const d of desired) {
-            const found = urls.find((u) => u.quality === d && u.url && isSafeExternalHttpsUrl(u.url));
-            if (found?.url) {
-              pickedUrl = found.url;
-              break;
+          if (score > bestScore && score >= 5) {
+            const desired = quality === 'high' ? ['320kbps', '160kbps', '96kbps'] : ['160kbps', '96kbps', '320kbps'];
+            let pickedUrl = '';
+            for (const d of desired) {
+              const found = urls.find((u) => u.quality === d && u.url && isSafeExternalHttpsUrl(u.url));
+              if (found?.url) {
+                pickedUrl = found.url;
+                break;
+              }
+            }
+            if (!pickedUrl) {
+              const last = urls[urls.length - 1];
+              if (last?.url && isSafeExternalHttpsUrl(last.url)) pickedUrl = last.url;
+            }
+            if (pickedUrl) {
+              bestScore = score;
+              bestUrl = pickedUrl;
             }
           }
-          if (!pickedUrl) {
-            const last = urls[urls.length - 1];
-            if (last?.url && isSafeExternalHttpsUrl(last.url)) pickedUrl = last.url;
-          }
-          if (pickedUrl) {
-            bestScore = score;
-            bestUrl = pickedUrl;
-          }
         }
-      }
 
-      if (bestUrl) {
-        return {
-          url: bestUrl,
-          mimeType: 'audio/mp4',
-          contentLength: 0,
-          userAgent: 'Mozilla/5.0',
-          useRangeChunks: true,
-        };
+        if (bestUrl) {
+          return {
+            url: bestUrl,
+            mimeType: 'audio/mp4',
+            contentLength: 0,
+            userAgent: 'Mozilla/5.0',
+            useRangeChunks: true,
+          };
+        }
+      } catch {
+        break; // jump to next mirror on network error
       }
-    } catch {
-      // Try next query
     }
   }
   return null;

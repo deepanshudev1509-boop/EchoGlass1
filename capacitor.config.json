@@ -10,6 +10,9 @@
     "backgroundColor": "#060b16"
   },
   "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    },
     "SplashScreen": {
       "backgroundColor": "#060b16",
       "launchShowDuration": 2000,

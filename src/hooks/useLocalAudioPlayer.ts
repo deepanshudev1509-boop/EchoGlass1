@@ -94,7 +94,12 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
     setCurrentTime(0);
     setDuration(currentSong.duration || 0);
 
-    const resolveOfflineSource = async (): Promise<{ url?: string; blob?: Blob } | null> => {
+    const resolveOfflineSource = async (): Promise<{
+      url?: string;
+      blob?: Blob;
+      mimeType?: string;
+      filePath?: string;
+    } | null> => {
       if (currentSong.isDownloaded) {
         const dl = await getDownloadedSongSource(currentSong.id);
         if (dl) return dl;
