@@ -1,9 +1,10 @@
-import { ChevronLeft, ChevronRight, Download, Heart, Palette, Pause, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Palette, Pause, Play } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import type { CatalogSection, Song } from '../types';
 import { Artwork } from './Artwork';
 import { DownloadButton, type DownloadState } from './DownloadButton';
 import { GlassLogo } from './GlassLogo';
+import { HomeShimmerSkeleton } from './ShimmerSkeleton';
 
 const AMOLED_CHIPS = [
   { id: 'romance', label: 'Romance', keywords: ['love', 'dil', 'ishq', 'pyar', 'tum', 'kesariya', 'tere', 'romantic'] },
@@ -24,6 +25,7 @@ const SECTION_COPY: Record<string, { kicker: string; title: string }> = {
 
 interface AmoledPureHomeProps {
   sections: CatalogSection[];
+  isLoadingSections?: boolean;
   downloadedSongs: Song[];
   downloadsStorageText: string;
   currentSong: Song | null;
@@ -34,12 +36,12 @@ interface AmoledPureHomeProps {
   onDownloadSong: (song: Song) => void;
   onPlaySong: (song: Song, queue: Song[]) => void;
   onOpenCustomize: () => void;
-  onOpenSupport: () => void;
   onOpenSearchCategory: (query: string) => void;
 }
 
 export function AmoledPureHome({
   sections,
+  isLoadingSections = false,
   downloadedSongs,
   downloadsStorageText,
   currentSong,
@@ -50,7 +52,6 @@ export function AmoledPureHome({
   onDownloadSong,
   onPlaySong,
   onOpenCustomize,
-  onOpenSupport,
   onOpenSearchCategory,
 }: AmoledPureHomeProps) {
   const [selectedChip, setSelectedChip] = useState<string>('romance');
@@ -106,14 +107,6 @@ export function AmoledPureHome({
         <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
-            onClick={onOpenSupport}
-            aria-label="Support the Developer"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1A1A1A] text-[#1DB954] transition-transform active:scale-95"
-          >
-            <Heart className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
             onClick={onOpenCustomize}
             className="flex h-9 items-center gap-1.5 rounded-full bg-[#1A1A1A] px-3.5 text-xs font-semibold text-white transition-transform active:scale-95"
           >
@@ -147,8 +140,12 @@ export function AmoledPureHome({
         })}
       </div>
 
-      {/* Swipeable Big Hero Cover */}
-      {activeHero && (
+      {isLoadingSections ? (
+        <HomeShimmerSkeleton theme="amoled" />
+      ) : (
+        <>
+          {/* Swipeable Big Hero Cover */}
+          {activeHero && (
         <section
           aria-label="Featured song"
           onTouchStart={(e) => {
@@ -174,6 +171,7 @@ export function AmoledPureHome({
               fallbackSrc={activeHero.fallbackCover}
               alt={activeHero.title}
               className="h-full w-full rounded-[20px]"
+              imgClassName="eg-parallax-hero"
             />
             <div className="absolute inset-0 rounded-[20px] bg-gradient-to-t from-black/90 via-black/25 to-transparent" />
             <div className="absolute right-4 bottom-4 left-4 flex items-end justify-between gap-3">
@@ -352,6 +350,8 @@ export function AmoledPureHome({
           </section>
         );
       })}
+        </>
+      )}
     </div>
   );
 }

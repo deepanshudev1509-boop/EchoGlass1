@@ -1,9 +1,10 @@
-import { ChevronRight, Flame, Heart, Loader2, Pause, Play, Plus, Search, TrendingUp, X } from 'lucide-react';
+import { ChevronRight, Flame, Heart, Pause, Play, Plus, Search, TrendingUp, X } from 'lucide-react';
 import { formatTime } from '../data/catalog';
 import { extractYouTubeVideoId } from '../services/youtube';
 import type { Song } from '../types';
 import { Artwork } from './Artwork';
 import { DownloadButton, type DownloadState } from './DownloadButton';
+import { SearchLoadingPulse, SearchShimmerSkeleton } from './ShimmerSkeleton';
 
 const MOODS_AND_MOMENTS = [
   { label: 'Chill', query: 'Chill Lofi', bg: '#1e3a5f' },
@@ -80,7 +81,7 @@ export function AmoledPureSearch({
             className="min-w-0 flex-1 bg-transparent text-sm text-white placeholder:text-[#888888] focus:outline-none"
           />
           {loading ? (
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#1DB954]" />
+            <SearchLoadingPulse color="#1DB954" />
           ) : query ? (
             <button
               type="button"
@@ -159,7 +160,9 @@ export function AmoledPureSearch({
       ) : (
         <section className="space-y-3" aria-label="Search results">
           {note && <p className="px-1 text-xs text-[#A3A3A3]">{note}</p>}
-          {!loading &&
+          {loading ? (
+            <SearchShimmerSkeleton theme="amoled" count={6} />
+          ) : !loading &&
           results.length === 0 &&
           (query.trim().length >= 3 || extractYouTubeVideoId(query.trim())) ? (
             <div className="rounded-[20px] bg-[#1A1A1A] px-6 py-10 text-center">

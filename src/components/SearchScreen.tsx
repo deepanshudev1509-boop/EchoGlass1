@@ -1,4 +1,4 @@
-import { ChevronRight, Flame, Heart, Loader2, Pause, Play, Plus, Search, TrendingUp, X } from 'lucide-react';
+import { ChevronRight, Flame, Heart, Pause, Play, Plus, Search, TrendingUp, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { CATEGORY_COVERS } from '../config';
 import { formatTime } from '../data/catalog';
@@ -7,6 +7,7 @@ import { searchWithYouTubeMusic } from '../services/ytmusic';
 import type { MusicSource, Song } from '../types';
 import { Artwork } from './Artwork';
 import { DownloadButton, type DownloadState } from './DownloadButton';
+import { SearchLoadingPulse, SearchShimmerSkeleton } from './ShimmerSkeleton';
 import { AmoledPureSearch } from './AmoledPureSearch';
 
 interface SearchScreenProps {
@@ -160,7 +161,7 @@ export function SearchScreen({
                 className="font-mono min-w-0 flex-1 bg-transparent text-sm text-white placeholder:text-slate-400 focus:outline-none"
               />
               {loading ? (
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#00E5FF]" />
+                <SearchLoadingPulse color="#00E5FF" />
               ) : query ? (
                 <button
                   type="button"
@@ -251,7 +252,9 @@ export function SearchScreen({
             {note && (
               <p className="font-mono px-1 text-[11px] text-[#00E5FF]">{note}</p>
             )}
-            {!loading &&
+            {loading ? (
+              <SearchShimmerSkeleton theme="hud" count={6} />
+            ) : !loading &&
             results.length === 0 &&
             (query.trim().length >= 3 || extractYouTubeVideoId(query.trim())) ? (
               <div className="hud-frame">
@@ -380,7 +383,7 @@ export function SearchScreen({
             className="glass-text-primary placeholder:glass-text-muted min-w-0 flex-1 bg-transparent text-sm focus:outline-none"
           />
           {loading ? (
-            <Loader2 className="glass-text-secondary h-4 w-4 shrink-0 animate-spin" />
+            <SearchLoadingPulse color="var(--accent-color)" />
           ) : query ? (
             <button
               type="button"
@@ -432,7 +435,9 @@ export function SearchScreen({
             </p>
           )}
 
-          {!loading && results.length === 0 && (query.trim().length >= 3 || extractYouTubeVideoId(query.trim())) ? (
+          {loading ? (
+            <SearchShimmerSkeleton theme="glass" count={6} />
+          ) : !loading && results.length === 0 && (query.trim().length >= 3 || extractYouTubeVideoId(query.trim())) ? (
             <div className="liquid-glass rounded-[28px] px-6 py-10 text-center">
               <p className="glass-text-primary text-sm font-semibold">No matching songs</p>
               <p className="glass-text-muted mt-1 text-xs">

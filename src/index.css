@@ -587,4 +587,192 @@ input[type='range'].glass-slider::-moz-range-thumb {
     transform: none !important;
     filter: none !important;
   }
+
+  .eg-shimmer::after,
+  .eg-shimmer-hud::after,
+  .eg-shimmer-amoled::after,
+  .eg-pulse-bar,
+  .eg-wave-bar-live,
+  .eg-heart-pop,
+  .eg-heart-ring,
+  .eg-heart-dot {
+    animation: none !important;
+  }
+
+  .eg-parallax-bg,
+  .eg-parallax-hero {
+    transform: none !important;
+  }
 }
+
+/* =========================================================================
+ *  GLASS SHIMMER SKELETON LOADING (Liquid Glass / Cyberpunk HUD / AMOLED)
+ * ========================================================================= */
+@keyframes egShimmerSweep {
+  0% { transform: translate3d(-100%, 0, 0); }
+  100% { transform: translate3d(100%, 0, 0); }
+}
+
+@keyframes egPulseBar {
+  0%, 100% { transform: scaleY(0.38); opacity: 0.55; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+
+.eg-shimmer,
+.eg-shimmer-hud,
+.eg-shimmer-amoled {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.eg-shimmer {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.eg-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translate3d(-100%, 0, 0);
+  background: linear-gradient(
+    105deg,
+    transparent 18%,
+    rgba(255, 255, 255, 0.14) 42%,
+    rgba(var(--accent-rgb), 0.24) 50%,
+    rgba(255, 255, 255, 0.14) 58%,
+    transparent 82%
+  );
+  animation: egShimmerSweep 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+.eg-shimmer-hud {
+  background: rgba(0, 229, 255, 0.06);
+}
+
+.eg-shimmer-hud::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translate3d(-100%, 0, 0);
+  background: linear-gradient(
+    105deg,
+    transparent 18%,
+    rgba(0, 229, 255, 0.12) 45%,
+    rgba(0, 229, 255, 0.26) 50%,
+    rgba(255, 46, 99, 0.14) 58%,
+    transparent 82%
+  );
+  animation: egShimmerSweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+.eg-shimmer-amoled {
+  background: #242424;
+}
+
+.eg-shimmer-amoled::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translate3d(-100%, 0, 0);
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.08) 50%,
+    transparent 80%
+  );
+  animation: egShimmerSweep 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+.eg-pulse-bar {
+  display: inline-block;
+  width: 2.5px;
+  border-radius: 9999px;
+  transform-origin: center;
+  animation: egPulseBar 0.9s ease-in-out infinite;
+}
+
+/* =========================================================================
+ *  SPRING MICRO-INTERACTIONS (Bounce, Heart Burst, Morph)
+ * ========================================================================= */
+.eg-spring-btn {
+  transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 180ms ease;
+  will-change: transform;
+}
+
+.eg-spring-btn:active {
+  transform: scale(0.86);
+  transition-duration: 90ms;
+}
+
+@keyframes egHeartPop {
+  0% { transform: scale(0.72); }
+  45% { transform: scale(1.36); }
+  72% { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+
+@keyframes egHeartRing {
+  0% { transform: scale(0.45); opacity: 0.9; border-width: 2.5px; }
+  100% { transform: scale(1.9); opacity: 0; border-width: 0.5px; }
+}
+
+@keyframes egHeartDot {
+  0% {
+    transform: rotate(var(--eg-angle, 0deg)) translateY(0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(var(--eg-angle, 0deg)) translateY(-22px) scale(0.2);
+    opacity: 0;
+  }
+}
+
+.eg-heart-pop {
+  animation: egHeartPop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.eg-heart-ring {
+  border-style: solid;
+  animation: egHeartRing 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.eg-heart-dot {
+  animation: egHeartDot 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* =========================================================================
+ *  LIVE WAVEFORM SEEKBAR
+ * ========================================================================= */
+@keyframes egWaveBarLive {
+  0%, 100% { transform: scaleY(0.82); }
+  50% { transform: scaleY(1.16); }
+}
+
+.eg-wave-bar-live {
+  transform-origin: center;
+  animation: egWaveBarLive 1s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* =========================================================================
+ *  GLASS PARALLAX SCROLL (GPU transform driven by --eg-scroll-y)
+ * ========================================================================= */
+:root {
+  --eg-scroll-y: 0;
+}
+
+.eg-parallax-bg {
+  transform: translate3d(0, calc(var(--eg-scroll-y, 0) * -0.09px), 0) scale(1.12);
+  will-change: transform;
+}
+
+.eg-parallax-hero {
+  transform: translate3d(0, calc(var(--eg-scroll-y, 0) * 0.14px), 0) scale(1.06);
+  will-change: transform;
+}
+
+

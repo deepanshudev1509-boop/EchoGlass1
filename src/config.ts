@@ -17,14 +17,6 @@ export const GITHUB_SONGS_JSON_URL = '';
 
 /**
  * =========================================================================
- *  DEVELOPER UPI ID (Support the Developer)
- * =========================================================================
- */
-export const DEVELOPER_UPI_ID = '8619294580@ybl';
-export const DEVELOPER_QR_IMAGE_URL = '/assets/aistudio/IMG-20261027-WA0029_32baa2d1.jpg';
-
-/**
- * =========================================================================
  *  APP VERSION & UPDATE CHECK
  * =========================================================================
  */
@@ -146,7 +138,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lyricsAlign: 'left',
   playButtonShape: 'circle',
   playButtonSize: 68,
-  progressBarStyle: 'thin',
+  progressBarStyle: 'waveform',
   seasonalTheme: 'none',
   profileBanner: null,
   profileFrame: 'neon-ring',
@@ -164,6 +156,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   downloadQuality: 'normal',
   appIconPack: 'classic-blue',
   customAppIcon: null,
+  customHomeLayout: false,
+  customMiniPlayerLayout: false,
+  customFullPlayerLayout: false,
+  customNavLayout: false,
+  customBackgroundOverride: false,
 
   equalizer: {
     preset: 'flat',

@@ -5,7 +5,6 @@ import {
   Download,
   Eye,
   EyeOff,
-  Heart,
   Headphones,
   History,
   ImagePlus,
@@ -39,7 +38,6 @@ interface SettingsScreenProps {
   onOpenEqualizer: () => void;
   onClearHistory: () => void;
   onOpenCustomize: () => void;
-  onOpenSupport: () => void;
   onCheckForUpdates: () => Promise<'update' | 'force' | 'latest' | 'silent'>;
   onMusicSourceChange: (source: MusicSource) => Promise<void>;
   onYouTubeKeySaved: (key: string) => Promise<void>;
@@ -109,7 +107,6 @@ export function SettingsScreen({
   onOpenEqualizer,
   onClearHistory,
   onOpenCustomize,
-  onOpenSupport,
   onCheckForUpdates,
   onMusicSourceChange,
   onYouTubeKeySaved,
@@ -248,7 +245,6 @@ export function SettingsScreen({
         onOpenEqualizer={onOpenEqualizer}
         onClearHistory={onClearHistory}
         onOpenCustomize={onOpenCustomize}
-        onOpenSupport={onOpenSupport}
         onCheckForUpdates={onCheckForUpdates}
         onMusicSourceChange={onMusicSourceChange}
         onYouTubeKeySaved={onYouTubeKeySaved}
@@ -295,34 +291,6 @@ export function SettingsScreen({
           </div>
         </div>
         <ChevronRight className="glass-text-muted h-5 w-5 shrink-0" />
-      </button>
-
-      {/* Support the Developer (voluntary UPI) */}
-      <button
-        type="button"
-        onClick={onOpenSupport}
-        className="liquid-glass flex w-full items-center justify-between gap-3 rounded-[28px] p-4 text-left transition-transform active:scale-[0.98]"
-      >
-        <div className="flex items-center gap-3">
-          <div
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl"
-            style={{
-              background: 'rgba(var(--accent-rgb), 0.18)',
-              color: 'var(--accent-color)',
-            }}
-          >
-            <Heart className="h-[18px] w-[18px] fill-current" />
-          </div>
-          <div>
-            <p className="font-display glass-text-primary text-[15px] font-semibold">
-              Support the Developer
-            </p>
-            <p className="glass-text-muted text-xs">
-              EchoGlass is free for everyone · Optional UPI support
-            </p>
-          </div>
-        </div>
-        <ChevronRight className="glass-text-muted h-4 w-4 shrink-0" />
       </button>
 
       {/* Music Source toggle (YouTube Music / Standard) */}

@@ -199,7 +199,9 @@ export function LiveBackground({ settings, currentSong }: LiveBackgroundProps) {
   const isAnimatedGrad =
     !seasonal && (settings.bgMode === 'animated-gradient' || (settings.gradientEnabled && settings.gradientAnimated));
 
-  if (preset.id === 'amoled-pure') {
+  const useFlatPresetBg = !settings.customBackgroundOverride && !seasonal && !settings.gradientEnabled;
+
+  if (preset.id === 'amoled-pure' && useFlatPresetBg) {
     return (
       <div
         className="pointer-events-none fixed inset-y-0 left-1/2 w-full max-w-[430px] -translate-x-1/2"
@@ -209,7 +211,7 @@ export function LiveBackground({ settings, currentSong }: LiveBackgroundProps) {
     );
   }
 
-  if (preset.id === 'cyberpunk-hud') {
+  if (preset.id === 'cyberpunk-hud' && useFlatPresetBg) {
     return (
       <div
         className="hud-grid-bg pointer-events-none fixed inset-y-0 left-1/2 w-full max-w-[430px] -translate-x-1/2 overflow-hidden"
@@ -217,7 +219,7 @@ export function LiveBackground({ settings, currentSong }: LiveBackgroundProps) {
         aria-hidden="true"
       >
         <div
-          className="absolute inset-0"
+          className="eg-parallax-bg absolute inset-0"
           style={{
             background:
               'radial-gradient(circle at 12% 0%, rgba(0, 229, 255, 0.08), transparent 45%), radial-gradient(circle at 92% 18%, rgba(255, 46, 99, 0.06), transparent 42%)',
@@ -230,7 +232,7 @@ export function LiveBackground({ settings, currentSong }: LiveBackgroundProps) {
   return (
     <div className="pointer-events-none fixed inset-y-0 left-1/2 w-full max-w-[430px] -translate-x-1/2 overflow-hidden">
       <div
-        className={`absolute inset-0 transition-all duration-700 ${isAnimatedGrad ? 'animate-gradient-flow' : ''}`}
+        className={`eg-parallax-bg absolute inset-0 transition-all duration-700 ${isAnimatedGrad ? 'animate-gradient-flow' : ''}`}
         style={{ background: baseGradient, filter: blurFilter }}
       />
 
@@ -238,7 +240,7 @@ export function LiveBackground({ settings, currentSong }: LiveBackgroundProps) {
         <img
           src={photoSrc}
           alt=""
-          className="absolute inset-0 h-full w-full scale-105 object-cover transition-all duration-500"
+          className="eg-parallax-bg absolute inset-0 h-full w-full object-cover transition-all duration-500"
           style={{ filter: blurFilter }}
         />
       )}
@@ -254,7 +256,7 @@ export function LiveBackground({ settings, currentSong }: LiveBackgroundProps) {
             img.dataset.fallbackApplied = currentSong.id;
             img.src = currentSong.fallbackCover;
           }}
-          className="absolute inset-0 h-full w-full scale-125 object-cover saturate-150 transition-all duration-700"
+          className="eg-parallax-bg absolute inset-0 h-full w-full object-cover saturate-150 transition-all duration-700"
           style={{ filter: `blur(${Math.max(22, settings.bgBlur)}px)` }}
         />
       )}

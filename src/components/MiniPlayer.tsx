@@ -1,7 +1,8 @@
-import { Pause, Play, SkipBack, SkipForward } from 'lucide-react';
+import { SkipBack, SkipForward } from 'lucide-react';
 import type { MiniPlayerStyle, Song, SongChangeAnimation } from '../types';
 import { getSongChangeAnimationClass } from '../utils/haptics';
 import { Artwork } from './Artwork';
+import { MorphPlayPause } from './SpringControls';
 
 interface MiniPlayerProps {
   song: Song;
@@ -59,19 +60,15 @@ export function MiniPlayer({
               type="button"
               onClick={onTogglePlay}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-black transition-transform active:scale-90"
+              className="eg-spring-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-black"
             >
-              {isPlaying ? (
-                <Pause className="h-4 w-4 fill-current" />
-              ) : (
-                <Play className="ml-0.5 h-4 w-4 fill-current" />
-              )}
+              <MorphPlayPause isPlaying={isPlaying} className="h-4 w-4" playOffsetClass="ml-0.5" />
             </button>
             <button
               type="button"
               onClick={onNext}
               aria-label="Next song"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white transition-transform active:scale-90"
+              className="eg-spring-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white"
             >
               <SkipForward className="h-4 w-4 fill-current" />
             </button>
@@ -109,7 +106,7 @@ export function MiniPlayer({
                 type="button"
                 onClick={onPrev}
                 aria-label="Previous song"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-white transition-transform active:scale-90"
+                className="eg-spring-btn flex h-8 w-8 items-center justify-center rounded-full text-white"
               >
                 <SkipBack className="h-4 w-4 fill-current" />
               </button>
@@ -117,19 +114,15 @@ export function MiniPlayer({
                 type="button"
                 onClick={onTogglePlay}
                 aria-label={isPlaying ? 'Pause' : 'Play'}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-black transition-transform active:scale-90"
+                className="eg-spring-btn flex h-10 w-10 items-center justify-center rounded-full bg-white text-black"
               >
-                {isPlaying ? (
-                  <Pause className="h-[18px] w-[18px] fill-current" />
-                ) : (
-                  <Play className="ml-0.5 h-[18px] w-[18px] fill-current" />
-                )}
+                <MorphPlayPause isPlaying={isPlaying} className="h-[18px] w-[18px]" playOffsetClass="ml-0.5" />
               </button>
               <button
                 type="button"
                 onClick={onNext}
                 aria-label="Next song"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-white transition-transform active:scale-90"
+                className="eg-spring-btn flex h-8 w-8 items-center justify-center rounded-full text-white"
               >
                 <SkipForward className="h-4 w-4 fill-current" />
               </button>
@@ -139,7 +132,7 @@ export function MiniPlayer({
           <div className="h-[2px] w-full bg-white/10">
             <div
               className="h-full transition-[width] duration-300 ease-linear"
-              style={{ width: `${pct}%`, backgroundColor: '#1DB954' }}
+              style={{ width: `${pct}%`, backgroundColor: 'var(--accent-color)' }}
             />
           </div>
         </div>
@@ -179,7 +172,7 @@ export function MiniPlayer({
                 type="button"
                 onClick={onPrev}
                 aria-label="Previous song"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-transform hover:text-[#00E5FF] active:scale-90"
+                className="eg-spring-btn flex h-8 w-8 items-center justify-center rounded-full text-white/85 hover:text-[#00E5FF]"
               >
                 <SkipBack className="h-4 w-4 fill-current" />
               </button>
@@ -187,31 +180,27 @@ export function MiniPlayer({
                 type="button"
                 onClick={onTogglePlay}
                 aria-label={isPlaying ? 'Pause' : 'Play'}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#050A12] shadow-[0_0_12px_rgba(255,255,255,0.45)] transition-transform active:scale-90"
+                className="eg-spring-btn flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#050A12] shadow-[0_0_12px_rgba(255,255,255,0.45)]"
               >
-                {isPlaying ? (
-                  <Pause className="h-[18px] w-[18px] fill-current" />
-                ) : (
-                  <Play className="ml-0.5 h-[18px] w-[18px] fill-current" />
-                )}
+                <MorphPlayPause isPlaying={isPlaying} className="h-[18px] w-[18px]" playOffsetClass="ml-0.5" />
               </button>
               <button
                 type="button"
                 onClick={onNext}
                 aria-label="Next song"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-transform hover:text-[#00E5FF] active:scale-90"
+                className="eg-spring-btn flex h-8 w-8 items-center justify-center rounded-full text-white/85 hover:text-[#00E5FF]"
               >
                 <SkipForward className="h-4 w-4 fill-current" />
               </button>
             </div>
           </div>
 
-          <div className="h-[2px] w-full bg-[#00E5FF]/15">
+          <div className="h-[2px] w-full bg-white/10">
             <div
               className="h-full transition-[width] duration-300 ease-linear"
               style={{
                 width: `${pct}%`,
-                background: 'linear-gradient(90deg, #00E5FF, #FF2E63)',
+                background: 'linear-gradient(90deg, var(--accent-color), #FF2E63)',
               }}
             />
           </div>
@@ -254,13 +243,9 @@ export function MiniPlayer({
             type="button"
             onClick={onTogglePlay}
             aria-label={isPlaying ? 'Pause' : 'Play'}
-            className="accent-button absolute -top-1 -left-2 flex h-7 w-7 items-center justify-center rounded-full shadow-lg"
+            className="eg-spring-btn accent-button absolute -top-1 -left-2 flex h-7 w-7 items-center justify-center rounded-full shadow-lg"
           >
-            {isPlaying ? (
-              <Pause className="h-3 w-3 fill-current" />
-            ) : (
-              <Play className="ml-0.5 h-3 w-3 fill-current" />
-            )}
+            <MorphPlayPause isPlaying={isPlaying} className="h-3 w-3" playOffsetClass="ml-0.5" />
           </button>
         </div>
       </div>
@@ -298,19 +283,15 @@ export function MiniPlayer({
               type="button"
               onClick={onTogglePlay}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="flex h-10 w-10 items-center justify-center rounded-full glass-text-primary"
+              className="eg-spring-btn flex h-10 w-10 items-center justify-center rounded-full glass-text-primary"
             >
-              {isPlaying ? (
-                <Pause className="h-[18px] w-[18px] fill-current" />
-              ) : (
-                <Play className="ml-0.5 h-[18px] w-[18px] fill-current" />
-              )}
+              <MorphPlayPause isPlaying={isPlaying} className="h-[18px] w-[18px]" playOffsetClass="ml-0.5" />
             </button>
             <button
               type="button"
               onClick={onNext}
               aria-label="Next song"
-              className="flex h-10 w-10 items-center justify-center rounded-full glass-text-primary"
+              className="eg-spring-btn flex h-10 w-10 items-center justify-center rounded-full glass-text-primary"
             >
               <SkipForward className="h-[18px] w-[18px] fill-current" />
             </button>
@@ -360,19 +341,15 @@ export function MiniPlayer({
               type="button"
               onClick={onTogglePlay}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="flex h-10 w-10 items-center justify-center rounded-full glass-text-primary transition-transform active:scale-90"
+              className="eg-spring-btn flex h-10 w-10 items-center justify-center rounded-full glass-text-primary"
             >
-              {isPlaying ? (
-                <Pause className="h-[19px] w-[19px] fill-current" />
-              ) : (
-                <Play className="ml-0.5 h-[19px] w-[19px] fill-current" />
-              )}
+              <MorphPlayPause isPlaying={isPlaying} className="h-[19px] w-[19px]" playOffsetClass="ml-0.5" />
             </button>
             <button
               type="button"
               onClick={onNext}
               aria-label="Next song"
-              className="flex h-10 w-10 items-center justify-center rounded-full glass-text-primary transition-transform active:scale-90"
+              className="eg-spring-btn flex h-10 w-10 items-center justify-center rounded-full glass-text-primary"
             >
               <SkipForward className="h-[19px] w-[19px] fill-current" />
             </button>

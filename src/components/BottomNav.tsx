@@ -65,7 +65,11 @@ export function BottomNav({
                     : 'w-11 text-[#999999] hover:text-white'
                 }`}
               >
-                <Icon className="h-[19px] w-[19px] shrink-0" strokeWidth={isActive ? 2.3 : 1.9} />
+                <Icon
+                  className="h-[19px] w-[19px] shrink-0"
+                  style={isActive ? { color: 'var(--accent-color)' } : undefined}
+                  strokeWidth={isActive ? 2.3 : 1.9}
+                />
                 {isActive && !isDockedMini && (
                   <span className="whitespace-nowrap text-xs font-semibold text-white">
                     {item.label}
@@ -121,9 +125,17 @@ export function BottomNav({
                   aria-current={item.isActive ? 'page' : undefined}
                   className={`flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full transition-all duration-200 active:scale-95 ${
                     item.isActive
-                      ? 'bg-[#00E5FF] px-3.5 text-[#050A12] shadow-[0_0_16px_rgba(0,229,255,0.55)]'
-                      : 'w-11 text-[#9fb8d4] hover:text-[#00E5FF]'
+                      ? 'px-3.5 text-[#050A12]'
+                      : 'w-11 text-[#9fb8d4] hover:text-white'
                   }`}
+                  style={
+                    item.isActive
+                      ? {
+                          backgroundColor: 'var(--accent-color)',
+                          boxShadow: '0 0 16px rgba(var(--accent-rgb), 0.55)',
+                        }
+                      : undefined
+                  }
                 >
                   <Icon className="h-[19px] w-[19px] shrink-0" strokeWidth={item.isActive ? 2.4 : 1.9} />
                   {item.isActive && (

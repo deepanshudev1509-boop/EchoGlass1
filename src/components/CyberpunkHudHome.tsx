@@ -1,9 +1,10 @@
-import { ChevronLeft, ChevronRight, Download, Heart, Palette, Pause, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Palette, Pause, Play } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import type { CatalogSection, Song } from '../types';
 import { Artwork } from './Artwork';
 import { DownloadButton, type DownloadState } from './DownloadButton';
 import { GlassLogo } from './GlassLogo';
+import { HomeShimmerSkeleton } from './ShimmerSkeleton';
 
 const HUD_MOOD_CHIPS = [
   { id: 'romance', label: 'ROMANCE', keywords: ['love', 'dil', 'ishq', 'pyar', 'tum', 'kesariya', 'tere', 'romantic'] },
@@ -14,6 +15,7 @@ const HUD_MOOD_CHIPS = [
 
 interface CyberpunkHudHomeProps {
   sections: CatalogSection[];
+  isLoadingSections?: boolean;
   downloadedSongs: Song[];
   downloadsStorageText: string;
   currentSong: Song | null;
@@ -24,7 +26,6 @@ interface CyberpunkHudHomeProps {
   onDownloadSong: (song: Song) => void;
   onPlaySong: (song: Song, queue: Song[]) => void;
   onOpenCustomize: () => void;
-  onOpenSupport: () => void;
   onOpenSearchCategory: (query: string) => void;
 }
 
@@ -40,6 +41,7 @@ const HUD_HEADINGS: Record<string, { kicker: string; title: string }> = {
 
 export function CyberpunkHudHome({
   sections,
+  isLoadingSections = false,
   downloadedSongs,
   downloadsStorageText,
   currentSong,
@@ -50,7 +52,6 @@ export function CyberpunkHudHome({
   onDownloadSong,
   onPlaySong,
   onOpenCustomize,
-  onOpenSupport,
   onOpenSearchCategory,
 }: CyberpunkHudHomeProps) {
   const [selectedChip, setSelectedChip] = useState<string>('romance');
@@ -110,16 +111,6 @@ export function CyberpunkHudHome({
         <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
-            onClick={onOpenSupport}
-            aria-label="Support the Developer"
-            className="hud-chip-frame transition-transform active:scale-95"
-          >
-            <span className="hud-chip-inner flex h-9 w-9 items-center justify-center bg-[#07111e] text-[#FF2E63]">
-              <Heart className="h-4 w-4" />
-            </span>
-          </button>
-          <button
-            type="button"
             onClick={onOpenCustomize}
             className="hud-chip-frame transition-transform active:scale-95"
           >
@@ -159,8 +150,12 @@ export function CyberpunkHudHome({
         })}
       </div>
 
-      {/* Big Hero Banner (full width cut corners, swipe left-right to change) */}
-      {activeHero && (
+      {isLoadingSections ? (
+        <HomeShimmerSkeleton theme="hud" />
+      ) : (
+        <>
+          {/* Big Hero Banner (full width cut corners, swipe left-right to change) */}
+          {activeHero && (
         <section className="space-y-2.5" aria-label="Featured spotlight">
           <div className="px-0.5">
             <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[#00E5FF]">
@@ -197,7 +192,7 @@ export function CyberpunkHudHome({
                   fallbackSrc={activeHero.fallbackCover}
                   alt={activeHero.title}
                   className="h-full w-full"
-                  imgClassName="transition-transform duration-500"
+                  imgClassName="eg-parallax-hero transition-transform duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#050A12] via-[#050A12]/40 to-transparent" />
                 <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-4">
@@ -414,6 +409,8 @@ export function CyberpunkHudHome({
           </section>
         );
       })}
+        </>
+      )}
     </div>
   );
 }

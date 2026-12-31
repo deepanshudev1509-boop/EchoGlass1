@@ -19,7 +19,6 @@ import { NotificationPermissionSheet } from './components/NotificationPermission
 import { PlaylistPickerSheet } from './components/PlaylistPickerSheet';
 import { SearchScreen } from './components/SearchScreen';
 import { SettingsScreen } from './components/SettingsScreen';
-import { SupportScreen } from './components/SupportScreen';
 import { UpdateModal } from './components/UpdateModal';
 import {
   DEFAULT_HOME_SECTIONS,
@@ -32,6 +31,7 @@ import { ALL_CATALOG_SONGS, CATALOG_SECTIONS, INITIAL_PLAYLISTS } from './data/c
 import { FONT_STYLES, getSeasonalTheme, getThemePreset } from './data/themes';
 import { useLocalAudioPlayer } from './hooks/useLocalAudioPlayer';
 import { useMediaSession } from './hooks/useMediaSession';
+import { useParallaxScroll } from './hooks/useParallaxScroll';
 import { useYouTubePlayer } from './hooks/useYouTubePlayer';
 import {
   deleteLocalSong,
@@ -117,7 +117,6 @@ export default function App() {
   const [activeMood, setActiveMood] = useState<MoodPlaylist | null>(null);
   const [showEqualizer, setShowEqualizer] = useState(false);
   const [showCustomize, setShowCustomize] = useState(false);
-  const [showSupport, setShowSupport] = useState(false);
   const [showSplash, setShowSplash] = useState(() => {
     const saved = loadJson<Partial<AppSettings>>(STORAGE_KEYS.settings, {});
     return saved.splashEnabled ?? DEFAULT_SETTINGS.splashEnabled;
@@ -237,10 +236,11 @@ export default function App() {
 
   // Lock background scroll for full-screen modals rendered at App root
   useBodyScrollLock(Boolean(updatePrompt || showNotifPrompt));
+  // Smooth GPU-composited parallax scroll variable
+  useParallaxScroll(fullPlayerOpen || Boolean(updatePrompt || showNotifPrompt));
 
   // Ordered back-button layers (LIFO: topmost closes first)
   useBackLayer(Boolean(activeMood), 'mood-playlist', () => setActiveMood(null));
-  useBackLayer(showSupport, 'support', () => setShowSupport(false));
   useBackLayer(showEqualizer, 'equalizer', () => setShowEqualizer(false));
   useBackLayer(showCustomize, 'customize', () => setShowCustomize(false));
   useBackLayer(fullPlayerOpen && Boolean(currentSong), 'full-player', () => setFullPlayerOpen(false));
@@ -419,6 +419,13 @@ export default function App() {
   const activeSeasonal = getSeasonalTheme(settings.seasonalTheme);
   const isHudTheme = settings.themePreset === 'cyberpunk-hud';
   const isAmoledTheme = settings.themePreset === 'amoled-pure';
+  const useHudHomeLayout = isHudTheme && !settings.customHomeLayout;
+  const useAmoledHomeLayout = isAmoledTheme && !settings.customHomeLayout;
+  const useHudMiniLayout = isHudTheme && !settings.customMiniPlayerLayout;
+  const useAmoledMiniLayout = isAmoledTheme && !settings.customMiniPlayerLayout;
+  const useAmoledFullLayout = isAmoledTheme && !settings.customFullPlayerLayout;
+  const useHudNavLayout = isHudTheme && !settings.customNavLayout;
+  const useAmoledNavLayout = isAmoledTheme && !settings.customNavLayout;
   const [isMiniDocked, setIsMiniDocked] = useState(false);
 
   useEffect(() => {
@@ -1219,6 +1226,11 @@ export default function App() {
       glassOpacity: theme.glassOpacity,
       cornerRadius: theme.cornerRadius ?? 26,
       bgMode: prev.bgMode === 'photo' ? 'gradient' : prev.bgMode,
+      customHomeLayout: false,
+      customMiniPlayerLayout: false,
+      customFullPlayerLayout: false,
+      customNavLayout: false,
+      customBackgroundOverride: false,
     }));
   }, []);
 
@@ -1244,7 +1256,6 @@ export default function App() {
     setActiveMood(null);
     setShowEqualizer(false);
     setShowCustomize(false);
-    setShowSupport(false);
     setSearchSeed(query);
     setActiveTab('search');
   }, []);
@@ -1272,7 +1283,6 @@ export default function App() {
     setActiveMood(null);
     setShowEqualizer(false);
     setShowCustomize(false);
-    setShowSupport(false);
     setActiveTab(tab);
   }, []);
 
@@ -1341,9 +1351,7 @@ export default function App() {
             currentSong ? 'pb-[168px]' : 'pb-[104px]'
           }`}
         >
-          {showSupport ? (
-            <SupportScreen onClose={() => setShowSupport(false)} />
-          ) : showCustomize ? (
+          {showCustomize ? (
             <CustomizeStudio
               settings={settings}
               effectiveAccentColor={effectiveAccentColor}
@@ -1417,9 +1425,8 @@ export default function App() {
                   onOpenSearchCategory={handleOpenSearchCategory}
                   onOpenMood={(mood) => setActiveMood(mood)}
                   onOpenCustomize={() => setShowCustomize(true)}
-                  onOpenSupport={() => setShowSupport(true)}
-                  isHudTheme={isHudTheme}
-                  isAmoledTheme={isAmoledTheme}
+                  isHudTheme={useHudHomeLayout}
+                  isAmoledTheme={useAmoledHomeLayout}
                 />
               )}
 
@@ -1477,7 +1484,6 @@ export default function App() {
                   onOpenEqualizer={() => setShowEqualizer(true)}
                   onClearHistory={handleClearHistory}
                   onOpenCustomize={() => setShowCustomize(true)}
-                  onOpenSupport={() => setShowSupport(true)}
                   onCheckForUpdates={handleManualUpdateCheck}
                   onMusicSourceChange={(source) =>
                     loadHomeForSource(source, { forceRefresh: true })
@@ -1512,9 +1518,9 @@ export default function App() {
           onTogglePlay={handleTogglePlayWithHaptic}
           onNext={handleNextTrackManual}
           onPrev={handlePrevTrack}
-          isHudTheme={isHudTheme}
-          isAmoledTheme={isAmoledTheme}
-          isDocked={isAmoledTheme && isMiniDocked}
+          isHudTheme={useHudMiniLayout}
+          isAmoledTheme={useAmoledMiniLayout}
+          isDocked={useAmoledMiniLayout && isMiniDocked}
         />
       )}
 
@@ -1525,9 +1531,9 @@ export default function App() {
           navStyle={settings.navStyle}
           navScale={settings.navScale}
           onChange={handleTabChange}
-          isHudTheme={isHudTheme}
-          isAmoledTheme={isAmoledTheme}
-          isDockedMini={Boolean(isAmoledTheme && currentSong && isMiniDocked)}
+          isHudTheme={useHudNavLayout}
+          isAmoledTheme={useAmoledNavLayout}
+          isDockedMini={Boolean(useAmoledMiniLayout && currentSong && isMiniDocked)}
           onOpenPodcast={() => {
             triggerVibration(vibrationLevelRef.current);
             const prev = activeTabRef.current;
@@ -1538,7 +1544,6 @@ export default function App() {
             setActiveMood(null);
             setShowEqualizer(false);
             setShowCustomize(false);
-            setShowSupport(false);
             setSearchSeed('Podcast');
             setActiveTab('search');
           }}
@@ -1546,7 +1551,7 @@ export default function App() {
       )}
 
       {/* Full-screen player overlay */}
-      {currentSong && fullPlayerOpen && isAmoledTheme && (
+      {currentSong && fullPlayerOpen && useAmoledFullLayout && (
         <AmoledPureFullPlayer
           song={currentSong}
           queue={queue}
@@ -1587,7 +1592,7 @@ export default function App() {
         />
       )}
 
-      {currentSong && fullPlayerOpen && !isAmoledTheme && (
+      {currentSong && fullPlayerOpen && !useAmoledFullLayout && (
         <FullPlayer
           song={currentSong}
           queue={queue}

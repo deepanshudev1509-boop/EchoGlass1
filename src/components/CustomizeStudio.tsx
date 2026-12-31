@@ -45,7 +45,6 @@ import type {
   SplashAnimation,
   ThemePresetId,
   VibrationLevel,
-  VisualizerStyle,
 } from '../types';
 import { buildGreeting } from '../utils/greeting';
 import {
@@ -55,7 +54,7 @@ import {
 } from '../utils/haptics';
 import { compressImageFile } from '../utils/image';
 import { AppIconPackPicker } from './AppIconPackPicker';
-import { AudioVisualizer } from './AudioVisualizer';
+import { AudioVisualizer, VISUALIZER_OPTIONS } from './AudioVisualizer';
 import { GlassLogo } from './GlassLogo';
 
 interface CustomizeStudioProps {
@@ -106,7 +105,7 @@ const SECTION_KEYWORDS: Record<StudioSectionId, string> = {
   buttons: 'play button shape circle rounded square glass bubble size progress bar thin thick waveform dots',
   nav: 'bottom nav navigation style floating pill circle full bar minimal dots size',
   player: 'full mini player style square disc cover vinyl cassette floating bar bubble',
-  visualizer: 'visualizer bars wave circle none',
+  visualizer: 'visualizer bars wave circle radial mirror matrix peaks dna aurora particles horizon heartbeat pillars orbit flame neon sync off',
   profile: 'profile banner photo frame gold neon glass ring username font color greeting level badge beginner music lover dj king',
   splash: 'splash screen toggle on off text animation zoom wave ripple fade glow',
   icons: 'icon pack style outline bold neon glow minimal thin size',
@@ -226,7 +225,12 @@ export function CustomizeStudio({
     const file = e.target.files?.[0];
     if (!file || !file.type.startsWith('image/')) return;
     const url = await compressImageFile(file, 1280, 0.8);
-    onUpdate({ backgroundImage: url, bgMode: 'photo', seasonalTheme: 'none' });
+    onUpdate({
+      backgroundImage: url,
+      bgMode: 'photo',
+      seasonalTheme: 'none',
+      customBackgroundOverride: true,
+    });
     e.target.value = '';
   };
 
@@ -251,14 +255,14 @@ export function CustomizeStudio({
     const copy = [...settings.homeSections];
     const [moved] = copy.splice(from, 1);
     copy.splice(to, 0, moved);
-    onUpdate({ homeSections: copy });
+    onUpdate({ homeSections: copy, customHomeLayout: true });
   };
 
   const toggleHomeSectionVisible = (idx: number) => {
     const copy = settings.homeSections.map((s, i) =>
       i === idx ? { ...s, visible: !s.visible } : s
     );
-    onUpdate({ homeSections: copy });
+    onUpdate({ homeSections: copy, customHomeLayout: true });
   };
 
   const handleSelectSeasonal = (id: SeasonalThemeId) => {
@@ -296,8 +300,15 @@ export function CustomizeStudio({
       playerStyle: pick(['big', 'round', 'full-cover', 'vinyl', 'cassette'] as PlayerStyle[]),
       playButtonShape: pick(['circle', 'rounded-square', 'glass-bubble'] as PlayButtonShape[]),
       progressBarStyle: pick(['thin', 'thick-glass', 'waveform', 'dots'] as ProgressBarStyle[]),
-      visualizerStyle: pick(['bars', 'wave', 'circle'] as VisualizerStyle[]),
+      visualizerStyle: pick(
+        VISUALIZER_OPTIONS.filter((o) => o.id !== 'none').map((o) => o.id)
+      ),
       cornerRadius: 16 + Math.floor(Math.random() * 18),
+      customHomeLayout: true,
+      customMiniPlayerLayout: true,
+      customFullPlayerLayout: true,
+      customNavLayout: true,
+      customBackgroundOverride: true,
     });
   };
 
@@ -619,6 +630,63 @@ export function CustomizeStudio({
               );
             })}
           </div>
+
+          {(settings.themePreset === 'cyberpunk-hud' || settings.themePreset === 'amoled-pure') && (
+            <div className="space-y-2 border-t border-white/10 pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="glass-text-primary text-[11.5px] font-semibold">
+                  Mix &amp; Match Layouts
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdate({
+                      customHomeLayout: false,
+                      customMiniPlayerLayout: false,
+                      customFullPlayerLayout: false,
+                      customNavLayout: false,
+                      customBackgroundOverride: false,
+                    })
+                  }
+                  className="text-[10.5px] font-semibold"
+                  style={{ color: 'var(--accent-color)' }}
+                >
+                  Reset Theme Default
+                </button>
+              </div>
+              <p className="glass-text-muted text-[10.5px]">
+                Keep this theme&apos;s colors while customizing any screen layout
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { key: 'customHomeLayout', label: 'Home' },
+                    { key: 'customMiniPlayerLayout', label: 'Mini Player' },
+                    { key: 'customFullPlayerLayout', label: 'Full Player' },
+                    { key: 'customNavLayout', label: 'Bottom Nav' },
+                    { key: 'customBackgroundOverride', label: 'Background' },
+                  ] as const
+                ).map((item) => {
+                  const active = Boolean(settings[item.key]);
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => onUpdate({ [item.key]: !active })}
+                      className="rounded-full border px-2.5 py-1 text-[10.5px] font-semibold transition-all active:scale-95"
+                      style={{
+                        background: active ? 'var(--accent-gradient)' : 'rgba(255,255,255,0.06)',
+                        color: active ? '#061016' : 'var(--text-secondary)',
+                        borderColor: active ? 'var(--accent-color)' : 'rgba(255,255,255,0.14)',
+                      }}
+                    >
+                      {item.label}: {active ? 'Custom' : 'Theme'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -842,7 +910,7 @@ export function CustomizeStudio({
                   <button
                     key={c.id}
                     type="button"
-                    onClick={() => onUpdate({ homeCardStyle: c.id })}
+                    onClick={() => onUpdate({ homeCardStyle: c.id, customHomeLayout: true })}
                     className="h-10 rounded-2xl border text-xs font-semibold transition-all active:scale-95"
                     style={{
                       background: active ? 'var(--accent-gradient)' : 'rgba(255,255,255,0.06)',
@@ -865,7 +933,7 @@ export function CustomizeStudio({
             max={1.18}
             step={0.02}
             display={`${Math.round(settings.homeCardScale * 100)}%`}
-            onChange={(homeCardScale) => onUpdate({ homeCardScale })}
+            onChange={(homeCardScale) => onUpdate({ homeCardScale, customHomeLayout: true })}
           />
         </section>
       )}
@@ -1000,7 +1068,9 @@ export function CustomizeStudio({
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => onUpdate({ bgMode: m.id, seasonalTheme: 'none' })}
+                  onClick={() =>
+                    onUpdate({ bgMode: m.id, seasonalTheme: 'none', customBackgroundOverride: true })
+                  }
                   className="rounded-full border px-3 py-1.5 text-xs font-semibold"
                   style={{
                     background: active ? 'var(--accent-gradient)' : 'rgba(255,255,255,0.06)',
@@ -1232,7 +1302,7 @@ export function CustomizeStudio({
               <button
                 key={s.id}
                 type="button"
-                onClick={() => onUpdate({ playButtonShape: s.id })}
+                onClick={() => onUpdate({ playButtonShape: s.id, customFullPlayerLayout: true })}
                 className="h-10 rounded-2xl border px-1 text-[11px] font-semibold"
                 style={{
                   background: settings.playButtonShape === s.id ? 'var(--accent-gradient)' : 'rgba(255,255,255,0.06)',
@@ -1252,7 +1322,9 @@ export function CustomizeStudio({
             max={80}
             step={2}
             display={`${settings.playButtonSize}px`}
-            onChange={(playButtonSize) => onUpdate({ playButtonSize })}
+            onChange={(playButtonSize) =>
+              onUpdate({ playButtonSize, customFullPlayerLayout: true })
+            }
           />
           <div className="grid grid-cols-2 gap-2">
             {(
@@ -1266,7 +1338,7 @@ export function CustomizeStudio({
               <button
                 key={p.id}
                 type="button"
-                onClick={() => onUpdate({ progressBarStyle: p.id })}
+                onClick={() => onUpdate({ progressBarStyle: p.id, customFullPlayerLayout: true })}
                 className="h-10 rounded-2xl border text-xs font-semibold"
                 style={{
                   background: settings.progressBarStyle === p.id ? 'var(--accent-gradient)' : 'rgba(255,255,255,0.06)',
@@ -1297,7 +1369,7 @@ export function CustomizeStudio({
               <button
                 key={n.id}
                 type="button"
-                onClick={() => onUpdate({ navStyle: n.id })}
+                onClick={() => onUpdate({ navStyle: n.id, customNavLayout: true })}
                 className="h-10 rounded-2xl border text-xs font-semibold"
                 style={{
                   background: settings.navStyle === n.id ? 'var(--accent-gradient)' : 'rgba(255,255,255,0.06)',
@@ -1331,7 +1403,7 @@ export function CustomizeStudio({
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => onUpdate({ playerStyle: p.id })}
+                  onClick={() => onUpdate({ playerStyle: p.id, customFullPlayerLayout: true })}
                   className="h-10 rounded-2xl border text-xs font-semibold"
                   style={{
                     background: settings.playerStyle === p.id ? 'var(--accent-gradient)' : 'rgba(255,255,255,0.06)',
@@ -1357,7 +1429,7 @@ export function CustomizeStudio({
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => onUpdate({ miniPlayerStyle: m.id })}
+                  onClick={() => onUpdate({ miniPlayerStyle: m.id, customMiniPlayerLayout: true })}
                   className="h-10 rounded-2xl border text-xs font-semibold"
                   style={{
                     background: settings.miniPlayerStyle === m.id ? 'var(--accent-gradient)' : 'rgba(255,255,255,0.06)',
@@ -1373,29 +1445,64 @@ export function CustomizeStudio({
         </section>
       )}
 
-      {/* 14. VISUALIZER */}
+      {/* 14. VISUALIZER (15 Song-Synced Effects + Off) */}
       {show('visualizer') && (
-        <section className="liquid-glass space-y-3 p-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display glass-text-primary text-[15px] font-semibold">Visualizer</h2>
-            <AudioVisualizer style={settings.visualizerStyle} isPlaying={isPlaying} compact />
+        <section className="liquid-glass space-y-3.5 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display glass-text-primary text-[15px] font-semibold">
+                Song-Synced Visualizer
+              </h2>
+              <p className="glass-text-muted text-[11px]">
+                15 live effects synced to the playing song
+              </p>
+            </div>
+            <span
+              className="rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider"
+              style={{
+                background: 'rgba(var(--accent-rgb), 0.16)',
+                color: 'var(--accent-color)',
+              }}
+            >
+              {VISUALIZER_OPTIONS.find((o) => o.id === settings.visualizerStyle)?.label ?? 'Off'}
+            </span>
           </div>
-          <div className="grid grid-cols-4 gap-2">
-            {(['bars', 'wave', 'circle', 'none'] as VisualizerStyle[]).map((v) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => onUpdate({ visualizerStyle: v })}
-                className="h-9 rounded-xl border text-xs font-semibold capitalize"
-                style={{
-                  background: settings.visualizerStyle === v ? 'var(--accent-gradient)' : 'rgba(255,255,255,0.06)',
-                  color: settings.visualizerStyle === v ? '#061016' : 'var(--text-primary)',
-                  borderColor: settings.visualizerStyle === v ? 'var(--accent-color)' : 'rgba(255,255,255,0.14)',
-                }}
-              >
-                {v}
-              </button>
-            ))}
+
+          <div className="flex h-[68px] items-center justify-center rounded-2xl border border-white/10 bg-black/35 px-3">
+            {settings.visualizerStyle === 'none' ? (
+              <span className="glass-text-muted text-xs font-medium">Visualizer Off</span>
+            ) : (
+              <AudioVisualizer
+                style={settings.visualizerStyle}
+                isPlaying={isPlaying}
+                songKey={currentSong?.id ?? 'preview'}
+                songTitle={currentSong?.title ?? 'Preview Beat'}
+                songArtist={currentSong?.artist ?? 'EchoGlass'}
+                duration={currentSong?.duration ?? 180}
+                isLocalAudio={Boolean(currentSong?.isLocal || currentSong?.isDownloaded)}
+              />
+            )}
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {VISUALIZER_OPTIONS.map((v) => {
+              const active = settings.visualizerStyle === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => onUpdate({ visualizerStyle: v.id, customFullPlayerLayout: true })}
+                  className="h-9 truncate rounded-xl border px-1.5 text-[11px] font-semibold transition-transform active:scale-95"
+                  style={{
+                    background: active ? 'var(--accent-gradient)' : 'rgba(255,255,255,0.06)',
+                    color: active ? '#061016' : 'var(--text-primary)',
+                    borderColor: active ? 'var(--accent-color)' : 'rgba(255,255,255,0.14)',
+                  }}
+                >
+                  {v.label}
+                </button>
+              );
+            })}
           </div>
         </section>
       )}

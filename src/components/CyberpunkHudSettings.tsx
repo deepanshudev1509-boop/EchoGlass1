@@ -7,7 +7,6 @@ import {
   Eye,
   EyeOff,
   Headphones,
-  Heart,
   History,
   ImagePlus,
   KeyRound,
@@ -50,7 +49,6 @@ interface CyberpunkHudSettingsProps {
   onOpenEqualizer: () => void;
   onClearHistory: () => void;
   onOpenCustomize: () => void;
-  onOpenSupport: () => void;
   onCheckForUpdates: () => Promise<'update' | 'force' | 'latest' | 'silent'>;
   onMusicSourceChange: (source: MusicSource) => Promise<void>;
   onYouTubeKeySaved: (key: string) => Promise<void>;
@@ -145,7 +143,6 @@ export function CyberpunkHudSettings({
   onOpenEqualizer,
   onClearHistory,
   onOpenCustomize,
-  onOpenSupport,
   onCheckForUpdates,
   onMusicSourceChange,
   onYouTubeKeySaved,
@@ -276,7 +273,6 @@ export function CyberpunkHudSettings({
   const showAccountGroup =
     matches('youtube api key rotation', 'account') ||
     matches('recently played history clear', 'account') ||
-    matches('support developer upi', 'account') ||
     matches('app updates check version', 'account') ||
     matches('reset default settings', 'account');
 
@@ -925,28 +921,6 @@ export function CyberpunkHudSettings({
                     </div>
                   )}
                 </div>
-              )}
-
-              {/* Support Developer */}
-              {matches('support developer upi', 'account') && (
-                <button
-                  type="button"
-                  onClick={onOpenSupport}
-                  className="hud-dashed-divider flex w-full items-center gap-3 py-3.5 text-left transition-opacity active:opacity-75"
-                >
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center border border-[#FF2E63]/55 bg-[#FF2E63]/15 text-[#FF2E63]">
-                    <Heart className="h-4 w-4 fill-current" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-display text-sm font-semibold uppercase tracking-[0.06em] text-white">
-                      Support Developer
-                    </p>
-                    <p className="font-mono text-[10.5px] text-slate-400">
-                      EchoGlass is free · Optional UPI support
-                    </p>
-                  </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-[#00E5FF]" />
-                </button>
               )}
 
               {/* History */}

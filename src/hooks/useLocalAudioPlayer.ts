@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { attachLocalAudioAnalyser } from '../services/audioAnalyser';
 import { getDownloadedSongBlob, getDownloadedSongSource } from '../services/downloads';
 import { getLocalSongBlob } from '../services/localSongs';
 import type { Song } from '../types';
@@ -115,6 +116,7 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
       el.currentTime = 0;
       el.volume = volumeRef.current / 100;
       el.muted = isMutedRef.current;
+      attachLocalAudioAnalyser(el);
       el.play().catch(() => {
         setIsPlaying(false);
       });
@@ -162,6 +164,7 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
   const play = useCallback(() => {
     const audio = audioRef.current;
     if (!audio || !loadedSongIdRef.current) return;
+    attachLocalAudioAnalyser(audio);
     audio.play().catch(() => {
       setIsPlaying(false);
     });
@@ -175,6 +178,7 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
     const audio = audioRef.current;
     if (!audio || !loadedSongIdRef.current) return;
     if (audio.paused) {
+      attachLocalAudioAnalyser(audio);
       audio.play().catch(() => setIsPlaying(false));
     } else {
       audio.pause();

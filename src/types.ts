@@ -119,7 +119,23 @@ export type FontStyleId = 'iphone' | 'modern' | 'serif' | 'gaming' | 'handwritte
 export type NavStyleId = 'floating-pill' | 'floating-circle' | 'full-bar' | 'minimal-dots';
 export type PlayerStyle = 'big' | 'round' | 'full-cover' | 'vinyl' | 'cassette' | 'glass-card';
 export type MiniPlayerStyle = 'floating-glass' | 'bottom-bar' | 'circle-bubble';
-export type VisualizerStyle = 'bars' | 'wave' | 'circle' | 'none';
+export type VisualizerStyle =
+  | 'bars'
+  | 'wave'
+  | 'circle'
+  | 'radial'
+  | 'mirror'
+  | 'matrix'
+  | 'peaks'
+  | 'dna'
+  | 'aurora'
+  | 'particles'
+  | 'horizon'
+  | 'heartbeat'
+  | 'pillars'
+  | 'orbit'
+  | 'flame'
+  | 'none';
 export type GreetingStyle = 'classic' | 'minimal' | 'poetic' | 'time-emoji';
 export type AnimationSpeed = 'slow' | 'normal' | 'fast';
 export type PageTransitionStyle = 'fade' | 'slide' | 'zoom';
@@ -294,6 +310,13 @@ export interface AppSettings {
   // App Home Screen Icon Pack (25 packs)
   appIconPack: AppIconPackId;
   customAppIcon: string | null;
+
+  // All-theme layout overrides (lets HUD / AMOLED themes use any custom layout)
+  customHomeLayout?: boolean;
+  customMiniPlayerLayout?: boolean;
+  customFullPlayerLayout?: boolean;
+  customNavLayout?: boolean;
+  customBackgroundOverride?: boolean;
 
   // Audio FX
   equalizer: EqSettings;

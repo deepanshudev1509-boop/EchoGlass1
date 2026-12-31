@@ -1,4 +1,4 @@
-import { CheckCircle2, Download, Heart, Loader2, Palette, Pause, Play, Plus, Shuffle, Trash2, WifiOff } from 'lucide-react';
+import { CheckCircle2, Download, Heart, Palette, Pause, Play, Plus, Shuffle, Trash2, WifiOff } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { DEFAULT_HOME_SECTIONS } from '../config';
 import { CATALOG_SECTIONS, formatTime } from '../data/catalog';
@@ -25,6 +25,7 @@ import { DownloadButton, type DownloadState } from './DownloadButton';
 import { GlassLogo } from './GlassLogo';
 import { CyberpunkHudHome } from './CyberpunkHudHome';
 import { AmoledPureHome } from './AmoledPureHome';
+import { HomeShimmerSkeleton } from './ShimmerSkeleton';
 
 interface HomeScreenProps {
   sections?: CatalogSection[];
@@ -66,7 +67,6 @@ interface HomeScreenProps {
   onOpenSearchCategory: (query: string) => void;
   onOpenMood: (mood: MoodPlaylist) => void;
   onOpenCustomize: () => void;
-  onOpenSupport: () => void;
   isHudTheme?: boolean;
   isAmoledTheme?: boolean;
 }
@@ -120,7 +120,6 @@ export function HomeScreen({
   onOpenSearchCategory,
   onOpenMood,
   onOpenCustomize,
-  onOpenSupport,
   isHudTheme = false,
   isAmoledTheme = false,
 }: HomeScreenProps) {
@@ -465,6 +464,7 @@ export function HomeScreen({
     return (
       <AmoledPureHome
         sections={sections}
+        isLoadingSections={isLoadingSections}
         downloadedSongs={downloadedSongs}
         downloadsStorageText={downloadsStorageText}
         currentSong={currentSong}
@@ -475,7 +475,6 @@ export function HomeScreen({
         onDownloadSong={onDownloadSong ?? (() => undefined)}
         onPlaySong={onPlaySong}
         onOpenCustomize={onOpenCustomize}
-        onOpenSupport={onOpenSupport}
         onOpenSearchCategory={onOpenSearchCategory}
       />
     );
@@ -485,6 +484,7 @@ export function HomeScreen({
     return (
       <CyberpunkHudHome
         sections={sections}
+        isLoadingSections={isLoadingSections}
         downloadedSongs={downloadedSongs}
         downloadsStorageText={downloadsStorageText}
         currentSong={currentSong}
@@ -495,7 +495,6 @@ export function HomeScreen({
         onDownloadSong={onDownloadSong ?? (() => undefined)}
         onPlaySong={onPlaySong}
         onOpenCustomize={onOpenCustomize}
-        onOpenSupport={onOpenSupport}
         onOpenSearchCategory={onOpenSearchCategory}
       />
     );
@@ -561,22 +560,6 @@ export function HomeScreen({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {isLoadingSections && (
-              <Loader2
-                className="h-4 w-4 animate-spin"
-                style={{ color: 'var(--accent-color)' }}
-                aria-label="Refreshing Home songs"
-              />
-            )}
-            <button
-              type="button"
-              onClick={onOpenSupport}
-              aria-label="Support the Developer"
-              title="Support the Developer"
-              className="liquid-glass-button flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
-            >
-              <Heart className="h-4 w-4" style={{ color: 'var(--accent-color)' }} />
-            </button>
             <button
               type="button"
               onClick={onOpenCustomize}
@@ -598,8 +581,12 @@ export function HomeScreen({
         </div>
       )}
 
-      {/* Jump Back In quick picks */}
-      <section aria-label="Jump Back In" className="space-y-3">
+      {isLoadingSections ? (
+        <HomeShimmerSkeleton theme="glass" />
+      ) : (
+        <>
+          {/* Jump Back In quick picks */}
+          <section aria-label="Jump Back In" className="space-y-3">
         <div className="px-0.5">
           <h2 className="font-display glass-text-primary text-[19px] font-bold tracking-tight">
             Jump Back In
@@ -656,7 +643,7 @@ export function HomeScreen({
                 fallbackSrc={featured.fallbackCover}
                 alt={featured.title}
                 className="h-full w-full"
-                imgClassName="transition-transform duration-500 group-hover:scale-105"
+                imgClassName="eg-parallax-hero transition-transform duration-500 group-hover:scale-110"
               />
             </div>
 
@@ -959,6 +946,8 @@ export function HomeScreen({
           </section>
         );
       })}
+        </>
+      )}
 
       {/* Confirm delete downloaded song modal */}
       {confirmDeleteSong && (

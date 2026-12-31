@@ -9,8 +9,6 @@ import {
   Loader2,
   Mic2,
   MoreHorizontal,
-  Pause,
-  Play,
   Plus,
   Radio,
   Repeat,
@@ -33,6 +31,7 @@ import { extractSongAccentColor } from '../utils/colorExtractor';
 import { fetchLyricsForSong } from '../services/lyrics';
 import { shareLocalSongFile } from '../services/localSongs';
 import type { LyricsResult, RepeatMode, SleepTimerOption, Song } from '../types';
+import { HeartBurstButton, MorphPlayPause } from './SpringControls';
 import { useBackLayer } from '../utils/backStack';
 import { useBodyScrollLock } from '../utils/scrollLock';
 import { Artwork } from './Artwork';
@@ -540,20 +539,15 @@ export function AmoledPureFullPlayer({
               >
                 <ThumbsDown className="h-4 w-4" />
               </button>
-              <button
-                type="button"
+              <HeartBurstButton
+                isLiked={isLiked}
                 onClick={onToggleLike}
-                aria-label={isLiked ? 'Unlike song' : 'Like song'}
-                className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-white text-black transition-transform active:scale-90"
-              >
-                <Heart
-                  className="h-4 w-4"
-                  style={{
-                    color: isLiked ? '#1DB954' : '#000000',
-                    fill: isLiked ? '#1DB954' : 'none',
-                  }}
-                />
-              </button>
+                ariaLabel={isLiked ? 'Unlike song' : 'Like song'}
+                className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-white text-black"
+                iconClassName="h-4 w-4"
+                likedColor="#1DB954"
+                unlikedColor="#000000"
+              />
             </div>
           </div>
 
@@ -576,7 +570,7 @@ export function AmoledPureFullPlayer({
               type="button"
               onClick={onPrev}
               aria-label="Previous song"
-              className="flex h-16 w-16 items-center justify-center rounded-[20px] bg-[#1A1A1A] text-white transition-transform active:scale-90"
+              className="eg-spring-btn flex h-16 w-16 items-center justify-center rounded-[20px] bg-[#1A1A1A] text-white"
             >
               <SkipBack className="h-6 w-6 fill-current" />
             </button>
@@ -585,15 +579,11 @@ export function AmoledPureFullPlayer({
               type="button"
               onClick={onTogglePlay}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="relative flex h-[84px] w-[84px] items-center justify-center text-black transition-transform active:scale-90"
+              className="eg-spring-btn relative flex h-[84px] w-[84px] items-center justify-center text-black"
             >
               <ScallopedFlowerShape />
               <span className="relative z-10 flex items-center justify-center">
-                {isPlaying ? (
-                  <Pause className="h-8 w-8 fill-current" />
-                ) : (
-                  <Play className="ml-1 h-8 w-8 fill-current" />
-                )}
+                <MorphPlayPause isPlaying={isPlaying} className="h-8 w-8" playOffsetClass="ml-1" />
               </span>
             </button>
 
@@ -601,7 +591,7 @@ export function AmoledPureFullPlayer({
               type="button"
               onClick={onNext}
               aria-label="Next song"
-              className="flex h-16 w-16 items-center justify-center rounded-[20px] bg-[#1A1A1A] text-white transition-transform active:scale-90"
+              className="eg-spring-btn flex h-16 w-16 items-center justify-center rounded-[20px] bg-[#1A1A1A] text-white"
             >
               <SkipForward className="h-6 w-6 fill-current" />
             </button>

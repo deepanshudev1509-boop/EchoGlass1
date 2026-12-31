@@ -2,11 +2,8 @@ import {
   ChevronDown,
   Disc3,
   Download,
-  Heart,
   ListMusic,
   Mic2,
-  Pause,
-  Play,
   Plus,
   Repeat,
   Repeat1,
@@ -43,6 +40,8 @@ import { useBodyScrollLock } from '../utils/scrollLock';
 import { Artwork } from './Artwork';
 import { AudioVisualizer } from './AudioVisualizer';
 import { DownloadButton, type DownloadState } from './DownloadButton';
+import { LiveWaveformSeekbar } from './LiveWaveformSeekbar';
+import { HeartBurstButton, MorphPlayPause } from './SpringControls';
 import { LyricsView } from './LyricsView';
 
 interface FullPlayerProps {
@@ -103,11 +102,6 @@ const SLEEP_OPTIONS: Array<{ id: SleepTimerOption; label: string }> = [
 ];
 
 const STYLE_CYCLE: PlayerStyle[] = ['big', 'round', 'full-cover', 'vinyl', 'cassette'];
-
-const WAVEFORM_HEIGHTS = [
-  28, 46, 72, 38, 86, 56, 40, 94, 62, 34, 78, 52, 88, 42, 68, 96, 50, 36, 82, 60, 44, 90, 54, 32,
-  74, 48, 66, 38,
-];
 
 export function FullPlayer({
   song,
@@ -524,7 +518,16 @@ export function FullPlayer({
             </div>
 
             {playerStyle !== 'full-cover' && (
-              <AudioVisualizer style={visualizerStyle} isPlaying={isPlaying} />
+              <AudioVisualizer
+                style={visualizerStyle}
+                isPlaying={isPlaying}
+                songKey={song.id}
+                songTitle={song.title}
+                songArtist={song.artist}
+                currentTime={currentTime}
+                duration={safeDuration}
+                isLocalAudio={isOfflineSong}
+              />
             )}
           </div>
 
@@ -532,7 +535,16 @@ export function FullPlayer({
           <div className="space-y-3.5">
             {playerStyle === 'full-cover' && (
               <div className="flex justify-center pb-1">
-                <AudioVisualizer style={visualizerStyle} isPlaying={isPlaying} />
+                <AudioVisualizer
+                  style={visualizerStyle}
+                  isPlaying={isPlaying}
+                  songKey={song.id}
+                  songTitle={song.title}
+                  songArtist={song.artist}
+                  currentTime={currentTime}
+                  duration={safeDuration}
+                  isLocalAudio={isOfflineSong}
+                />
               </div>
             )}
 
@@ -571,20 +583,13 @@ export function FullPlayer({
                 >
                   <Plus className="h-[18px] w-[18px]" />
                 </button>
-                <button
-                  type="button"
+                <HeartBurstButton
+                  isLiked={isLiked}
                   onClick={onToggleLike}
-                  aria-label={isLiked ? 'Unlike song' : 'Like song'}
+                  ariaLabel={isLiked ? 'Unlike song' : 'Like song'}
                   className="liquid-glass-button flex h-10 w-10 items-center justify-center rounded-full"
-                >
-                  <Heart
-                    className="h-[18px] w-[18px] transition-colors"
-                    style={{
-                      color: isLiked ? 'var(--accent-color)' : '#ffffff',
-                      fill: isLiked ? 'var(--accent-color)' : 'none',
-                    }}
-                  />
-                </button>
+                  iconClassName="h-[18px] w-[18px]"
+                />
               </div>
             </div>
 
@@ -663,32 +668,13 @@ export function FullPlayer({
               )}
 
               {progressBarStyle === 'waveform' && (
-                <div className="relative flex h-8 items-center justify-between gap-[3px]">
-                  {WAVEFORM_HEIGHTS.map((h, i) => {
-                    const barPct = ((i + 0.5) / WAVEFORM_HEIGHTS.length) * 100;
-                    const active = barPct <= progressPct;
-                    return (
-                      <span
-                        key={i}
-                        className="flex-1 rounded-full transition-colors duration-150"
-                        style={{
-                          height: `${h}%`,
-                          background: active ? 'var(--accent-gradient)' : 'rgba(255,255,255,0.24)',
-                        }}
-                      />
-                    );
-                  })}
-                  <input
-                    type="range"
-                    min={0}
-                    max={safeDuration}
-                    step={0.5}
-                    value={Math.min(currentTime, safeDuration)}
-                    onChange={(e) => onSeek(Number(e.target.value))}
-                    aria-label="Seek song position"
-                    className="eg-slider-touch absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                  />
-                </div>
+                <LiveWaveformSeekbar
+                  songKey={`${song.id}-${song.title}`}
+                  currentTime={currentTime}
+                  duration={safeDuration}
+                  isPlaying={isPlaying}
+                  onSeek={onSeek}
+                />
               )}
 
               {progressBarStyle === 'dots' && (
@@ -763,7 +749,7 @@ export function FullPlayer({
                 type="button"
                 onClick={onPrev}
                 aria-label="Previous song"
-                className="flex h-12 w-12 items-center justify-center rounded-full text-white transition-transform active:scale-90"
+                className="eg-spring-btn flex h-12 w-12 items-center justify-center rounded-full text-white"
               >
                 <SkipBack className="h-7 w-7 fill-current" />
               </button>
@@ -772,7 +758,7 @@ export function FullPlayer({
                 type="button"
                 onClick={onTogglePlay}
                 aria-label={isPlaying ? 'Pause' : 'Play'}
-                className={`flex items-center justify-center transition-transform active:scale-95 ${playShapeClass} ${
+                className={`eg-spring-btn flex items-center justify-center ${playShapeClass} ${
                   playButtonShape === 'glass-bubble' ? 'text-white backdrop-blur-xl' : 'accent-button'
                 }`}
                 style={
@@ -791,18 +777,14 @@ export function FullPlayer({
                       }
                 }
               >
-                {isPlaying ? (
-                  <Pause className="h-7 w-7 fill-current" />
-                ) : (
-                  <Play className="ml-1 h-7 w-7 fill-current" />
-                )}
+                <MorphPlayPause isPlaying={isPlaying} className="h-7 w-7" playOffsetClass="ml-1" />
               </button>
 
               <button
                 type="button"
                 onClick={onNext}
                 aria-label="Next song"
-                className="flex h-12 w-12 items-center justify-center rounded-full text-white transition-transform active:scale-90"
+                className="eg-spring-btn flex h-12 w-12 items-center justify-center rounded-full text-white"
               >
                 <SkipForward className="h-7 w-7 fill-current" />
               </button>
