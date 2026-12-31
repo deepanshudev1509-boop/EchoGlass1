@@ -182,6 +182,8 @@ export default function App() {
   const [pickerSong, setPickerSong] = useState<Song | null>(null);
   const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
   const playbackNoticeTimerRef = useRef<number | null>(null);
+  const [downloadErrorVisible, setDownloadErrorVisible] = useState(false);
+  const downloadErrorTimerRef = useRef<number | null>(null);
 
   // Dynamic color extracted from playing song thumbnail
   const [dynamicAccent, setDynamicAccent] = useState<string | null>(null);
@@ -618,10 +620,32 @@ export default function App() {
     }, 3000);
   }, []);
 
+  const dismissDownloadError = useCallback(() => {
+    setDownloadErrorVisible(false);
+    if (downloadErrorTimerRef.current !== null) {
+      window.clearTimeout(downloadErrorTimerRef.current);
+      downloadErrorTimerRef.current = null;
+    }
+  }, []);
+
+  const showDownloadError = useCallback(() => {
+    setDownloadErrorVisible(true);
+    if (downloadErrorTimerRef.current !== null) {
+      window.clearTimeout(downloadErrorTimerRef.current);
+    }
+    downloadErrorTimerRef.current = window.setTimeout(() => {
+      setDownloadErrorVisible(false);
+      downloadErrorTimerRef.current = null;
+    }, 3000);
+  }, []);
+
   useEffect(() => {
     return () => {
       if (playbackNoticeTimerRef.current !== null) {
         window.clearTimeout(playbackNoticeTimerRef.current);
+      }
+      if (downloadErrorTimerRef.current !== null) {
+        window.clearTimeout(downloadErrorTimerRef.current);
       }
     };
   }, []);
@@ -668,21 +692,15 @@ export default function App() {
           return next;
         });
         showPlaybackNotice(`Downloaded "${song.title}" for offline play`);
-      } catch (err) {
+      } catch {
         setDownloadProgressMap((prev) => ({
           ...prev,
           [song.id]: { status: 'error', progress: 0 },
         }));
-        const detail =
-          err instanceof Error && err.message && err.message.length <= 90 ? err.message : '';
-        showPlaybackNotice(
-          detail && detail !== 'Download failed'
-            ? `Download failed (${detail}), tap to retry`
-            : 'Download failed, tap to retry'
-        );
+        showDownloadError();
       }
     },
-    [downloadedIdSet, downloadProgressMap, settings.downloadQuality, showPlaybackNotice]
+    [downloadedIdSet, downloadProgressMap, settings.downloadQuality, showPlaybackNotice, showDownloadError]
   );
 
   const handleDeleteDownload = useCallback(
@@ -1406,6 +1424,29 @@ export default function App() {
           <div className="liquid-glass-strong rounded-full border border-white/25 px-4 py-2 text-xs font-semibold text-white shadow-xl">
             {playbackNotice}
           </div>
+        </div>
+      )}
+
+      {/* Subtle download error glass bar just above the bottom navigation bar */}
+      {downloadErrorVisible && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`pointer-events-none fixed inset-x-0 z-40 mx-auto flex w-full max-w-[430px] justify-center px-4 ${
+            fullPlayerOpen
+              ? 'bottom-[max(24px,env(safe-area-inset-bottom))]'
+              : currentSong
+              ? 'bottom-[calc(max(14px,env(safe-area-inset-bottom))+144px)]'
+              : 'bottom-[calc(max(14px,env(safe-area-inset-bottom))+76px)]'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={dismissDownloadError}
+            className="pointer-events-auto rounded-full border border-white/15 bg-black/50 px-3.5 py-1.5 text-[11px] font-medium text-white/95 shadow-lg backdrop-blur-xl transition active:scale-[0.98]"
+          >
+            Couldn&apos;t download this song. Try another one.
+          </button>
         </div>
       )}
 
