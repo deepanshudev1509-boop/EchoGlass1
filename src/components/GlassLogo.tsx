@@ -8,6 +8,7 @@ interface GlassLogoProps {
   logoStyle?: LogoStyle;
   logoAnimation?: LogoAnimation;
   glowColor?: string;
+  iconUrl?: string;
 }
 
 export function GlassLogo({
@@ -16,6 +17,7 @@ export function GlassLogo({
   logoStyle = 'neon-icon',
   logoAnimation = 'pulse',
   glowColor,
+  iconUrl,
 }: GlassLogoProps) {
   const animClass =
     logoAnimation === 'pulse'
@@ -39,7 +41,7 @@ export function GlassLogo({
         aria-hidden="true"
       >
         <img
-          src={APP_ICON_URL}
+          src={iconUrl || APP_ICON_URL}
           alt=""
           className="h-full w-full scale-105 object-cover"
         />

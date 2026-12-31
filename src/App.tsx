@@ -37,6 +37,17 @@ import {
   getAllLocalSongs,
   importLocalAudioFiles,
 } from './services/localSongs';
+import {
+  downloadSongForOffline,
+  formatStorageSummary,
+  loadDownloadsMeta,
+  metaToOfflineSong,
+  removeDownloadedSong,
+  syncDownloadsMetaWithDb,
+  type DownloadedSongMeta,
+} from './services/downloads';
+import { resolveActiveAppIconUrl } from './data/appIcons';
+import type { DownloadState } from './components/DownloadButton';
 import { fetchHomeSectionsFromYouTube } from './services/youtube';
 import { fetchHomeSectionsFromYTMusic } from './services/ytmusic';
 import {
@@ -120,6 +131,9 @@ export default function App() {
       musicSource: saved.musicSource ?? DEFAULT_SETTINGS.musicSource,
       dataSaver: saved.dataSaver ?? DEFAULT_SETTINGS.dataSaver,
       backgroundPlay: saved.backgroundPlay ?? DEFAULT_SETTINGS.backgroundPlay,
+      downloadQuality: saved.downloadQuality ?? DEFAULT_SETTINGS.downloadQuality,
+      appIconPack: saved.appIconPack ?? DEFAULT_SETTINGS.appIconPack,
+      customAppIcon: saved.customAppIcon ?? DEFAULT_SETTINGS.customAppIcon,
       vibrationLevel: saved.vibrationLevel ?? DEFAULT_SETTINGS.vibrationLevel,
       songChangeAnimation: saved.songChangeAnimation ?? DEFAULT_SETTINGS.songChangeAnimation,
       homeSections: [...savedSections, ...missingSections],
@@ -146,6 +160,12 @@ export default function App() {
   );
   const [localSongs, setLocalSongs] = useState<Song[]>([]);
   const [extraSongs, setExtraSongs] = useState<Song[]>([]);
+  const [downloadedMetas, setDownloadedMetas] = useState<DownloadedSongMeta[]>(() =>
+    loadDownloadsMeta()
+  );
+  const [downloadProgressMap, setDownloadProgressMap] = useState<
+    Record<string, { status: 'downloading' | 'error'; progress: number }>
+  >({});
 
   // Player & queue state
   const [currentSong, setCurrentSong] = useState<Song | null>(null);
@@ -218,6 +238,67 @@ export default function App() {
   useEffect(() => {
     setNativeBackgroundPlay(settings.backgroundPlay);
   }, [settings.backgroundPlay]);
+
+  // Verify offline downloads index against IndexedDB on app open
+  useEffect(() => {
+    let active = true;
+    syncDownloadsMetaWithDb().then((metas) => {
+      if (active) setDownloadedMetas(metas);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const activeAppIconUrl = useMemo(
+    () => resolveActiveAppIconUrl(settings.appIconPack, settings.customAppIcon),
+    [settings.appIconPack, settings.customAppIcon]
+  );
+
+  // Sync browser favicon & apple-touch-icon with selected App Icon pack
+  useEffect(() => {
+    if (typeof document === 'undefined' || !activeAppIconUrl) return;
+    const ensureLink = (rel: string) => {
+      let el = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+      if (!el) {
+        el = document.createElement('link');
+        el.rel = rel;
+        document.head.appendChild(el);
+      }
+      el.href = activeAppIconUrl;
+    };
+    ensureLink('icon');
+    ensureLink('apple-touch-icon');
+  }, [activeAppIconUrl]);
+
+  const downloadedSongs = useMemo(
+    () => downloadedMetas.map(metaToOfflineSong),
+    [downloadedMetas]
+  );
+
+  const downloadedIdSet = useMemo(
+    () => new Set(downloadedMetas.map((m) => m.id)),
+    [downloadedMetas]
+  );
+
+  const downloadsStorageText = useMemo(
+    () => formatStorageSummary(downloadedMetas),
+    [downloadedMetas]
+  );
+
+  const getDownloadState = useCallback(
+    (songId: string): DownloadState => {
+      if (downloadedIdSet.has(songId)) {
+        return { status: 'downloaded', progress: 100 };
+      }
+      const inFlight = downloadProgressMap[songId];
+      if (inFlight) {
+        return inFlight;
+      }
+      return { status: 'idle', progress: 0 };
+    },
+    [downloadedIdSet, downloadProgressMap]
+  );
 
   useEffect(() => {
     try {
@@ -419,11 +500,12 @@ export default function App() {
       for (const s of sec.songs) map.set(s.id, s);
     }
     for (const s of localSongs) map.set(s.id, s);
+    for (const s of downloadedSongs) map.set(s.id, s);
     for (const s of likedSongs) map.set(s.id, s);
     for (const s of recentSongs) map.set(s.id, s);
     for (const s of extraSongs) map.set(s.id, s);
     return Array.from(map.values());
-  }, [homeSections, localSongs, likedSongs, recentSongs, extraSongs]);
+  }, [homeSections, localSongs, downloadedSongs, likedSongs, recentSongs, extraSongs]);
 
   const rememberSong = useCallback((song: Song) => {
     setExtraSongs((prev) => (prev.some((item) => item.id === song.id) ? prev : [...prev, song]));
@@ -555,11 +637,81 @@ export default function App() {
     [playNextTrack, playerActionsRef, showPlaybackNotice]
   );
 
-  const isLocalActive = Boolean(currentSong?.isLocal);
+  const isLocalActive = Boolean(
+    currentSong?.isLocal ||
+      currentSong?.isDownloaded ||
+      (currentSong && downloadedIdSet.has(currentSong.id))
+  );
+
+  const handleDownloadSong = useCallback(
+    async (song: Song) => {
+      if (song.isLocal && !song.isDownloaded) return;
+      if (downloadedIdSet.has(song.id)) return;
+      if (downloadProgressMap[song.id]?.status === 'downloading') return;
+
+      setDownloadProgressMap((prev) => ({
+        ...prev,
+        [song.id]: { status: 'downloading', progress: 2 },
+      }));
+
+      try {
+        const meta = await downloadSongForOffline(song, settings.downloadQuality, (pct) => {
+          setDownloadProgressMap((prev) => ({
+            ...prev,
+            [song.id]: { status: 'downloading', progress: pct },
+          }));
+        });
+        setDownloadedMetas((prev) => [meta, ...prev.filter((m) => m.id !== meta.id)]);
+        setDownloadProgressMap((prev) => {
+          const next = { ...prev };
+          delete next[song.id];
+          return next;
+        });
+        showPlaybackNotice(`Downloaded "${song.title}" for offline play`);
+      } catch (err) {
+        setDownloadProgressMap((prev) => ({
+          ...prev,
+          [song.id]: { status: 'error', progress: 0 },
+        }));
+        const detail =
+          err instanceof Error && err.message && err.message.length <= 90 ? err.message : '';
+        showPlaybackNotice(
+          detail && detail !== 'Download failed'
+            ? `Download failed (${detail}), tap to retry`
+            : 'Download failed, tap to retry'
+        );
+      }
+    },
+    [downloadedIdSet, downloadProgressMap, settings.downloadQuality, showPlaybackNotice]
+  );
+
+  const handleDeleteDownload = useCallback(
+    async (songId: string) => {
+      await removeDownloadedSong(songId);
+      setDownloadedMetas((prev) => prev.filter((m) => m.id !== songId));
+      showPlaybackNotice('Download deleted');
+    },
+    [showPlaybackNotice]
+  );
+
+  const resolvePlayableSong = useCallback(
+    (song: Song): Song => {
+      if (downloadedIdSet.has(song.id)) {
+        const found = downloadedSongs.find((d) => d.id === song.id);
+        if (found) return found;
+        return { ...song, isLocal: true, isDownloaded: true };
+      }
+      return song;
+    },
+    [downloadedIdSet, downloadedSongs]
+  );
 
   const ytPlayer = useYouTubePlayer({
     currentSong: isLocalActive ? null : currentSong,
-    nextSong: nextQueueSong?.isLocal ? null : nextQueueSong,
+    nextSong:
+      nextQueueSong && !nextQueueSong.isLocal && !downloadedIdSet.has(nextQueueSong.id)
+        ? nextQueueSong
+        : null,
     dataSaver: settings.dataSaver,
     backgroundPlay: settings.backgroundPlay,
     onEnded: handleEnded,
@@ -629,14 +781,14 @@ export default function App() {
 
   const activateSongEngine = useCallback(
     (song: Song) => {
-      if (song.isLocal) {
+      if (song.isLocal || song.isDownloaded || downloadedIdSet.has(song.id)) {
         ytPlayer.pause();
       } else {
         localPlayer.pause();
         ytPlayer.activateSongWithSound(song);
       }
     },
-    [ytPlayer.pause, ytPlayer.activateSongWithSound, localPlayer.pause]
+    [ytPlayer.pause, ytPlayer.activateSongWithSound, localPlayer.pause, downloadedIdSet]
   );
 
   const handleTogglePlayWithHaptic = useCallback(() => {
@@ -651,11 +803,13 @@ export default function App() {
         playerActionsRef.togglePlay();
         return;
       }
+      const playable = resolvePlayableSong(song);
+      const playableQueue = nextQueue.map(resolvePlayableSong);
       setSongChangeDirection('next');
-      activateSongEngine(song);
-      handlePlaySong(song, nextQueue);
+      activateSongEngine(playable);
+      handlePlaySong(playable, playableQueue);
     },
-    [currentSong?.id, handlePlaySong, playerActionsRef, activateSongEngine]
+    [currentSong?.id, handlePlaySong, playerActionsRef, activateSongEngine, resolvePlayableSong]
   );
 
   const handleShufflePlayList = useCallback(
@@ -1038,6 +1192,8 @@ export default function App() {
               onShufflePlay={handleShufflePlayList}
               onToggleLike={handleToggleLike}
               onOpenPlaylistPicker={(song) => setPickerSong(song)}
+              getDownloadState={getDownloadState}
+              onDownloadSong={handleDownloadSong}
             />
           ) : (
             <div key={activeTab} className={transitionClass}>
@@ -1068,6 +1224,13 @@ export default function App() {
                   userNameColor={settings.userNameColor}
                   seasonalTheme={settings.seasonalTheme}
                   totalSongsPlayed={settings.totalSongsPlayed}
+                  activeAppIconUrl={activeAppIconUrl}
+                  downloadedSongs={downloadedSongs}
+                  downloadsStorageText={downloadsStorageText}
+                  getDownloadState={getDownloadState}
+                  onDownloadSong={handleDownloadSong}
+                  onDeleteDownload={handleDeleteDownload}
+                  onShufflePlay={handleShufflePlayList}
                   onPlaySong={handlePlayOrToggleSong}
                   onToggleLike={handleToggleLike}
                   onOpenPlaylistPicker={(song) => setPickerSong(song)}
@@ -1089,6 +1252,8 @@ export default function App() {
                   onPlaySong={handlePlayOrToggleSong}
                   onToggleLike={handleToggleLike}
                   onOpenPlaylistPicker={(song) => setPickerSong(song)}
+                  getDownloadState={getDownloadState}
+                  onDownloadSong={handleDownloadSong}
                 />
               )}
 
@@ -1108,6 +1273,8 @@ export default function App() {
                   onOpenPlaylistPicker={(song) => setPickerSong(song)}
                   onImportLocalSongs={handleImportLocalSongs}
                   onDeleteLocalSong={handleDeleteLocalSong}
+                  getDownloadState={getDownloadState}
+                  onDownloadSong={handleDownloadSong}
                 />
               )}
 
@@ -1117,6 +1284,7 @@ export default function App() {
                   effectiveAccentColor={effectiveAccentColor}
                   recentCount={recentSongs.length}
                   isReloadingHome={isReloadingHome}
+                  downloadsStorageText={downloadsStorageText}
                   onUpdate={handleUpdateSettings}
                   onReset={handleResetSettings}
                   onOpenEqualizer={() => setShowEqualizer(true)}
@@ -1214,6 +1382,9 @@ export default function App() {
           onSelectSleepTimer={handleSelectSleepTimer}
           onChangePlayerStyle={(style) => handleUpdateSettings({ playerStyle: style })}
           onOpenEqualizer={() => setShowEqualizer(true)}
+          isOfflineSong={isLocalActive}
+          downloadState={getDownloadState(currentSong.id)}
+          onDownloadSong={handleDownloadSong}
         />
       )}
 
@@ -1313,6 +1484,7 @@ export default function App() {
               logoStyle={settings.logoStyle}
               logoAnimation={settings.logoAnimation}
               glowColor={settings.logoGlowColor || effectiveAccentColor}
+              iconUrl={activeAppIconUrl}
             />
             <div className="text-center">
               <p className="font-display text-2xl font-bold tracking-tight text-white">

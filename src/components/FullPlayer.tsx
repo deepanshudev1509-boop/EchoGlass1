@@ -19,6 +19,7 @@ import {
   Volume1,
   Volume2,
   VolumeX,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -39,6 +40,7 @@ import type {
 import { getSongChangeAnimationClass } from '../utils/haptics';
 import { Artwork } from './Artwork';
 import { AudioVisualizer } from './AudioVisualizer';
+import { DownloadButton, type DownloadState } from './DownloadButton';
 import { LyricsView } from './LyricsView';
 
 interface FullPlayerProps {
@@ -82,6 +84,9 @@ interface FullPlayerProps {
   onSelectSleepTimer: (option: SleepTimerOption) => void;
   onChangePlayerStyle: (style: PlayerStyle) => void;
   onOpenEqualizer: () => void;
+  isOfflineSong?: boolean;
+  downloadState?: DownloadState;
+  onDownloadSong?: (song: Song) => void;
 }
 
 const SLEEP_OPTIONS: Array<{ id: SleepTimerOption; label: string }> = [
@@ -142,6 +147,9 @@ export function FullPlayer({
   onSelectSleepTimer,
   onChangePlayerStyle,
   onOpenEqualizer,
+  isOfflineSong = false,
+  downloadState,
+  onDownloadSong,
 }: FullPlayerProps) {
   const [showQueue, setShowQueue] = useState(false);
   const [showLyrics, setShowLyrics] = useState(false);
@@ -271,13 +279,23 @@ export function FullPlayer({
             </button>
 
             <div className="text-center">
-              <p className="text-[11px] font-medium text-white/60">Now Playing</p>
+              <div className="flex items-center justify-center gap-1.5">
+                <p className="text-[11px] font-medium text-white/60">Now Playing</p>
+                {(isOfflineSong || song.isDownloaded || song.isLocal) && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-400/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                    <WifiOff className="h-2.5 w-2.5" />
+                    <span>Offline</span>
+                  </span>
+                )}
+              </div>
               <p className="text-xs font-semibold capitalize text-white/90">
-                {song.isLocal
-                  ? 'Offline MP3'
-                  : song.section === 'search'
-                    ? 'YouTube Stream'
-                    : `${song.section} hits`}
+                {song.isDownloaded
+                  ? 'Downloaded'
+                  : song.isLocal
+                    ? 'Offline MP3'
+                    : song.section === 'search'
+                      ? 'YouTube Stream'
+                      : `${song.section} hits`}
               </p>
             </div>
 
@@ -463,17 +481,25 @@ export function FullPlayer({
                 <p className="mt-0.5 truncate text-sm text-white/75">{song.artist}</p>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                {song.isLocal && (
+                {song.isLocal && !song.isDownloaded ? (
                   <button
                     type="button"
                     onClick={handleDownloadLocal}
                     aria-label="Download MP3 to phone"
-                    title="MP3 save karein"
+                    title="Save MP3"
                     className="liquid-glass-button flex h-10 w-10 items-center justify-center rounded-full text-white"
                   >
                     <Download className="h-[18px] w-[18px]" />
                   </button>
-                )}
+                ) : onDownloadSong ? (
+                  <DownloadButton
+                    song={song}
+                    state={downloadState ?? { status: isOfflineSong ? 'downloaded' : 'idle', progress: 0 }}
+                    onDownload={onDownloadSong}
+                    size="md"
+                    variant="glass"
+                  />
+                ) : null}
                 <button
                   type="button"
                   onClick={onOpenPlaylistPicker}

@@ -23,12 +23,34 @@ interface EchoGlassNativeInterface {
   needsNotificationPermission?: () => boolean;
   requestNotificationPermission?: () => void;
   openBatteryOptimizationSettings?: () => void;
+  setAppIcon?: (iconId: string) => void;
+  setCustomPhotoIcon?: (base64Png: string) => void;
+  downloadSongNative?: (videoId: string, quality: string) => void;
+  hasOfflineSong?: (videoId: string) => boolean;
+  deleteOfflineSong?: (videoId: string) => boolean;
 }
+
+export type NativeDownloadListener = (event: {
+  videoId: string;
+  percent: number;
+  status: 'downloading' | 'done' | 'error';
+  sizeBytes: number;
+  mimeType: string;
+  errorMsg: string;
+}) => void;
 
 declare global {
   interface Window {
     EchoGlassNative?: EchoGlassNativeInterface;
     __echoGlassNativeCommand?: (action: string, seekPositionMs?: number) => void;
+    __echoGlassNativeDownloadProgress?: (
+      videoId: string,
+      percent: number,
+      status: string,
+      sizeBytes: number,
+      mimeType: string,
+      errorMsg: string
+    ) => void;
   }
 }
 
@@ -103,6 +125,20 @@ export function openNativeBatterySettings(): boolean {
   }
 }
 
+export function applyNativeAppIcon(packId: string, customPhotoDataUrl?: string | null): void {
+  const bridge = window.EchoGlassNative;
+  if (!bridge) return;
+  try {
+    if (packId === 'my-photo' && customPhotoDataUrl && bridge.setCustomPhotoIcon) {
+      bridge.setCustomPhotoIcon(customPhotoDataUrl);
+      return;
+    }
+    bridge.setAppIcon?.(packId);
+  } catch {
+    // Ignore bridge call errors on unsupported devices
+  }
+}
+
 export function registerNativeCommandHandler(
   handler: (action: NativeMediaAction, seekPositionMs?: number) => void
 ): () => void {
@@ -124,4 +160,99 @@ export function registerNativeCommandHandler(
   return () => {
     delete window.__echoGlassNativeCommand;
   };
+}
+
+const nativeDownloadListeners = new Map<string, NativeDownloadListener>();
+
+function ensureNativeDownloadDispatcher(): void {
+  if (typeof window === 'undefined') return;
+  if (!window.__echoGlassNativeDownloadProgress) {
+    window.__echoGlassNativeDownloadProgress = (
+      videoId: string,
+      percent: number,
+      status: string,
+      sizeBytes: number,
+      mimeType: string,
+      errorMsg: string
+    ) => {
+      const listener = nativeDownloadListeners.get(videoId);
+      if (!listener) return;
+      const normalizedStatus =
+        status === 'done' ? 'done' : status === 'error' ? 'error' : 'downloading';
+      listener({
+        videoId,
+        percent: Number(percent) || 0,
+        status: normalizedStatus,
+        sizeBytes: Number(sizeBytes) || 0,
+        mimeType: mimeType || 'audio/mp4',
+        errorMsg: errorMsg || '',
+      });
+    };
+  }
+}
+
+export function hasNativeOfflineDownloader(): boolean {
+  return typeof window !== 'undefined' && typeof window.EchoGlassNative?.downloadSongNative === 'function';
+}
+
+export function hasNativeOfflineSong(videoId: string): boolean {
+  try {
+    return Boolean(window.EchoGlassNative?.hasOfflineSong?.(videoId));
+  } catch {
+    return false;
+  }
+}
+
+export function deleteNativeOfflineSong(videoId: string): void {
+  try {
+    window.EchoGlassNative?.deleteOfflineSong?.(videoId);
+  } catch {
+    // Ignore
+  }
+}
+
+export function getNativeOfflineAudioUrl(videoId: string): string {
+  return `${window.location.origin}/__offline/${encodeURIComponent(videoId)}`;
+}
+
+export function downloadSongViaNative(
+  videoId: string,
+  quality: 'normal' | 'high',
+  onProgress: (percent: number) => void
+): Promise<{ sizeBytes: number; mimeType: string }> {
+  return new Promise((resolve, reject) => {
+    const bridge = window.EchoGlassNative;
+    if (!bridge?.downloadSongNative) {
+      reject(new Error('Native downloader unavailable'));
+      return;
+    }
+
+    ensureNativeDownloadDispatcher();
+    const timer = window.setTimeout(() => {
+      nativeDownloadListeners.delete(videoId);
+      reject(new Error('Download timed out'));
+    }, 90000);
+
+    nativeDownloadListeners.set(videoId, (event) => {
+      if (event.status === 'downloading') {
+        onProgress(Math.min(95, Math.max(2, Math.round(event.percent))));
+        return;
+      }
+      window.clearTimeout(timer);
+      nativeDownloadListeners.delete(videoId);
+      if (event.status === 'done') {
+        resolve({ sizeBytes: event.sizeBytes, mimeType: event.mimeType });
+      } else {
+        reject(new Error(event.errorMsg || 'Download failed'));
+      }
+    });
+
+    try {
+      bridge.downloadSongNative(videoId, quality);
+    } catch (err) {
+      window.clearTimeout(timer);
+      nativeDownloadListeners.delete(videoId);
+      reject(err instanceof Error ? err : new Error('Download failed'));
+    }
+  });
 }

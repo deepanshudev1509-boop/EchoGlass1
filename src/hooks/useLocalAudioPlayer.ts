@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getDownloadedSongSource } from '../services/downloads';
 import { getLocalSongBlob } from '../services/localSongs';
 import type { Song } from '../types';
 
@@ -68,12 +69,12 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
     };
   }, []);
 
-  // Load and play selected offline MP3 from IndexedDB
+  // Load and play selected offline MP3 from native storage or IndexedDB
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
 
-    if (!currentSong || !currentSong.isLocal) {
+    if (!currentSong || (!currentSong.isLocal && !currentSong.isDownloaded)) {
       audio.pause();
       setIsPlaying(false);
       if (objectUrlRef.current) {
@@ -92,18 +93,33 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
     setCurrentTime(0);
     setDuration(currentSong.duration || 0);
 
-    getLocalSongBlob(currentSong.id).then((payload) => {
+    const resolveOfflineSource = async (): Promise<{ url?: string; blob?: Blob } | null> => {
+      if (currentSong.isDownloaded) {
+        const dl = await getDownloadedSongSource(currentSong.id);
+        if (dl) return dl;
+      }
+      return getLocalSongBlob(currentSong.id);
+    };
+
+    resolveOfflineSource().then((payload) => {
       if (cancelled || !payload || !audioRef.current) return;
 
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
       }
-      const url = URL.createObjectURL(payload.blob);
-      objectUrlRef.current = url;
+
+      let targetUrl = payload.url;
+      if (!targetUrl && payload.blob) {
+        targetUrl = URL.createObjectURL(payload.blob);
+        objectUrlRef.current = targetUrl;
+      }
+      if (!targetUrl) return;
+
       loadedSongIdRef.current = currentSong.id;
 
       const el = audioRef.current;
-      el.src = url;
+      el.src = targetUrl;
       el.currentTime = 0;
       el.volume = volumeRef.current / 100;
       el.muted = isMutedRef.current;
@@ -115,7 +131,7 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
     return () => {
       cancelled = true;
     };
-  }, [currentSong?.id, currentSong?.isLocal]);
+  }, [currentSong?.id, currentSong?.isLocal, currentSong?.isDownloaded]);
 
   const play = useCallback(() => {
     const audio = audioRef.current;

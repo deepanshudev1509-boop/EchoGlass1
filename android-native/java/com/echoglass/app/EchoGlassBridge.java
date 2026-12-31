@@ -2,21 +2,45 @@ package com.echoglass.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.lang.ref.WeakReference;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -201,5 +225,518 @@ public class EchoGlassBridge {
                 // Ignore if device has no settings screen handler
             }
         });
+    }
+
+    private static final String[] ICON_PACK_IDS = new String[]{
+        "classic-blue", "neon-gaming", "golden-royal", "pink-dream", "purple-galaxy",
+        "green-forest", "red-fire", "orange-sunset", "cyan-ice", "black-amoled",
+        "white-minimal", "rainbow-party", "music-note", "headphone", "vinyl-disc",
+        "cassette", "guitar", "mic", "dj-disc", "heart-music",
+        "star-glow", "crown-royal", "diamond", "flame"
+    };
+
+    @JavascriptInterface
+    public void setAppIcon(final String iconId) {
+        if (iconId == null || iconId.trim().isEmpty()) return;
+        final String normalized = iconId.trim().toLowerCase();
+        MAIN_HANDLER.post(() -> {
+            try {
+                PackageManager pm = appContext.getPackageManager();
+                String pkg = appContext.getPackageName();
+                boolean matched = false;
+                for (String id : ICON_PACK_IDS) {
+                    if (id.equals(normalized)) {
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched) return;
+
+                String targetAlias = pkg + ".IconAlias_" + normalized.replace('-', '_');
+                for (String id : ICON_PACK_IDS) {
+                    String aliasClass = pkg + ".IconAlias_" + id.replace('-', '_');
+                    int state = aliasClass.equals(targetAlias)
+                        ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                        : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+                    pm.setComponentEnabledSetting(
+                        new ComponentName(pkg, aliasClass),
+                        state,
+                        PackageManager.DONT_KILL_APP
+                    );
+                }
+                // Keep MainActivity enabled (launcher intent lives on the IconAlias entries)
+                SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                prefs.edit().putString("active_icon_pack", normalized).apply();
+            } catch (Exception ignored) {
+                // Ignore if OEM launcher rejects component toggle
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void setCustomPhotoIcon(final String base64DataUrl) {
+        if (base64DataUrl == null || base64DataUrl.trim().isEmpty()) return;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        MAIN_HANDLER.post(() -> {
+            try {
+                ShortcutManager sm = appContext.getSystemService(ShortcutManager.class);
+                if (sm == null || !sm.isRequestPinShortcutSupported()) return;
+
+                String payload = base64DataUrl;
+                int comma = payload.indexOf(',');
+                if (comma != -1) {
+                    payload = payload.substring(comma + 1);
+                }
+                byte[] decoded = Base64.decode(payload, Base64.DEFAULT);
+                Bitmap bmp = BitmapFactory.decodeByteArray(decoded, 0, decoded.length);
+                if (bmp == null) return;
+
+                Intent launchIntent = new Intent(appContext, MainActivity.class);
+                launchIntent.setAction(Intent.ACTION_MAIN);
+                launchIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+
+                ShortcutInfo info = new ShortcutInfo.Builder(appContext, "echoglass_custom_photo")
+                    .setShortLabel("EchoGlass")
+                    .setLongLabel("EchoGlass Music")
+                    .setIcon(Icon.createWithBitmap(bmp))
+                    .setIntent(launchIntent)
+                    .build();
+
+                sm.requestPinShortcut(info, null);
+            } catch (Exception ignored) {
+                // Ignore if shortcut pinning is unavailable
+            }
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // On-device offline audio downloader (runs on phone IP, no Vercel limits)
+    // -------------------------------------------------------------------------
+    private static final Pattern VIDEO_ID_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{11}$");
+    private static final String ANDROID_VR_UA =
+        "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/107.0.5284.2)";
+    private static final long MAX_OFFLINE_BYTES = 25L * 1024L * 1024L;
+    private static final int RANGE_CHUNK_BYTES = 512 * 1024;
+    private static final String OFFLINE_DIR_NAME = "echoglass_downloads";
+
+    private static File getOfflineDir(Context context) {
+        File dir = new File(context.getApplicationContext().getFilesDir(), OFFLINE_DIR_NAME);
+        if (!dir.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    private static File findOfflineFile(Context context, String videoId) {
+        if (videoId == null || !VIDEO_ID_PATTERN.matcher(videoId).matches()) return null;
+        File dir = getOfflineDir(context);
+        File m4a = new File(dir, videoId + ".m4a");
+        if (m4a.exists() && m4a.length() > 4096) return m4a;
+        File webm = new File(dir, videoId + ".webm");
+        if (webm.exists() && webm.length() > 4096) return webm;
+        return null;
+    }
+
+    private static void emitDownloadProgress(
+        final String videoId,
+        final int percent,
+        final String status,
+        final long sizeBytes,
+        final String mimeType,
+        final String errorMsg
+    ) {
+        MAIN_HANDLER.post(() -> {
+            WebView webView = webViewRef.get();
+            if (webView == null) return;
+            try {
+                String js = "if (window.__echoGlassNativeDownloadProgress) { "
+                    + "window.__echoGlassNativeDownloadProgress("
+                    + JSONObject.quote(videoId != null ? videoId : "") + ", "
+                    + percent + ", "
+                    + JSONObject.quote(status != null ? status : "") + ", "
+                    + Math.max(0, sizeBytes) + ", "
+                    + JSONObject.quote(mimeType != null ? mimeType : "audio/mp4") + ", "
+                    + JSONObject.quote(errorMsg != null ? errorMsg : "")
+                    + "); }";
+                webView.evaluateJavascript(js, null);
+            } catch (Exception ignored) {
+                // Ignore if WebView is torn down
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public boolean hasOfflineSong(String videoId) {
+        return findOfflineFile(appContext, videoId) != null;
+    }
+
+    @JavascriptInterface
+    public boolean deleteOfflineSong(String videoId) {
+        if (videoId == null || !VIDEO_ID_PATTERN.matcher(videoId).matches()) return false;
+        File dir = getOfflineDir(appContext);
+        boolean deleted = false;
+        File m4a = new File(dir, videoId + ".m4a");
+        if (m4a.exists()) deleted = m4a.delete() || deleted;
+        File webm = new File(dir, videoId + ".webm");
+        if (webm.exists()) deleted = webm.delete() || deleted;
+        File tmp = new File(dir, videoId + ".tmp");
+        if (tmp.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+        }
+        return deleted;
+    }
+
+    @JavascriptInterface
+    public void downloadSongNative(final String videoId, final String quality) {
+        if (videoId == null || !VIDEO_ID_PATTERN.matcher(videoId).matches()) {
+            emitDownloadProgress(videoId, 0, "error", 0, "audio/mp4", "Invalid song ID");
+            return;
+        }
+        final boolean preferHigh = "high".equalsIgnoreCase(quality);
+        Thread worker = new Thread(() -> runNativeDownload(videoId, preferHigh), "eg-dl-" + videoId);
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private void runNativeDownload(String videoId, boolean preferHigh) {
+        File dir = getOfflineDir(appContext);
+        File tmpFile = new File(dir, videoId + ".tmp");
+        emitDownloadProgress(videoId, 3, "downloading", 0, "audio/mp4", "");
+
+        try {
+            // 1. Resolve audio stream URL directly via YouTube ANDROID_VR on the user's phone IP
+            String[] regions = new String[]{"IN", "US"};
+            String streamUrl = null;
+            String mimeType = "audio/mp4";
+            long contentLength = 0;
+            String lastReason = "Stream unavailable";
+
+            for (String gl : regions) {
+                HttpURLConnection conn = null;
+                try {
+                    URL apiUrl = new URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false");
+                    conn = (HttpURLConnection) apiUrl.openConnection();
+                    conn.setRequestMethod("POST");
+                    conn.setConnectTimeout(10000);
+                    conn.setReadTimeout(12000);
+                    conn.setDoOutput(true);
+                    conn.setRequestProperty("Content-Type", "application/json");
+                    conn.setRequestProperty("User-Agent", ANDROID_VR_UA);
+
+                    JSONObject client = new JSONObject();
+                    client.put("clientName", "ANDROID_VR");
+                    client.put("clientVersion", "1.56.21");
+                    client.put("deviceMake", "Oculus");
+                    client.put("deviceModel", "Quest 3");
+                    client.put("osName", "Android");
+                    client.put("osVersion", "12");
+                    client.put("androidSdkVersion", 32);
+                    client.put("hl", "en");
+                    client.put("gl", gl);
+
+                    JSONObject context = new JSONObject();
+                    context.put("client", client);
+
+                    JSONObject payload = new JSONObject();
+                    payload.put("videoId", videoId);
+                    payload.put("context", context);
+                    payload.put("contentCheckOk", true);
+                    payload.put("racyCheckOk", true);
+
+                    byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
+                    try (OutputStream os = conn.getOutputStream()) {
+                        os.write(body);
+                    }
+
+                    int code = conn.getResponseCode();
+                    if (code < 200 || code >= 300) continue;
+
+                    StringBuilder sb = new StringBuilder();
+                    try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)
+                    )) {
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            sb.append(line);
+                        }
+                    }
+
+                    JSONObject json = new JSONObject(sb.toString());
+                    JSONObject playability = json.optJSONObject("playabilityStatus");
+                    if (playability != null && !"OK".equals(playability.optString("status"))) {
+                        lastReason = playability.optString("reason", "Song unavailable for download");
+                        continue;
+                    }
+
+                    JSONObject streaming = json.optJSONObject("streamingData");
+                    JSONArray adaptive = streaming != null ? streaming.optJSONArray("adaptiveFormats") : null;
+                    if (adaptive == null) continue;
+
+                    JSONObject bestM4a = null;
+                    JSONObject bestAny = null;
+                    int bestM4aScore = Integer.MIN_VALUE;
+                    int bestAnyScore = Integer.MIN_VALUE;
+
+                    for (int i = 0; i < adaptive.length(); i++) {
+                        JSONObject f = adaptive.optJSONObject(i);
+                        if (f == null) continue;
+                        String mt = f.optString("mimeType", "");
+                        String u = f.optString("url", "");
+                        if (u.isEmpty() || !u.startsWith("https://")) continue;
+                        if (!mt.startsWith("audio/")) continue;
+
+                        int br = f.optInt("bitrate", 0);
+                        int score = preferHigh ? br : (br >= 96000 && br <= 145000 ? 1_000_000 - Math.abs(br - 128000) : br);
+                        if (score > bestAnyScore) {
+                            bestAnyScore = score;
+                            bestAny = f;
+                        }
+                        if ((mt.contains("mp4") || mt.contains("m4a")) && score > bestM4aScore) {
+                            bestM4aScore = score;
+                            bestM4a = f;
+                        }
+                    }
+
+                    JSONObject picked = bestM4a != null ? bestM4a : bestAny;
+                    if (picked != null) {
+                        streamUrl = picked.optString("url");
+                        mimeType = picked.optString("mimeType", "audio/mp4").split(";")[0].trim();
+                        contentLength = picked.optLong("contentLength", 0);
+                        break;
+                    }
+                } catch (Exception e) {
+                    lastReason = e.getMessage() != null ? e.getMessage() : "Network error";
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }
+
+            if (streamUrl == null || streamUrl.isEmpty()) {
+                emitDownloadProgress(videoId, 0, "error", 0, mimeType, lastReason);
+                return;
+            }
+
+            if (contentLength > MAX_OFFLINE_BYTES) {
+                emitDownloadProgress(videoId, 0, "error", 0, mimeType, "Song too large for offline storage");
+                return;
+            }
+
+            emitDownloadProgress(videoId, 8, "downloading", 0, mimeType, "");
+
+            // 2. Download via 512 KB Range chunks so YouTube never throttles the stream
+            if (tmpFile.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                tmpFile.delete();
+            }
+
+            long downloaded = 0;
+            long totalBytes = contentLength;
+            byte[] buffer = new byte[16 * 1024];
+
+            try (FileOutputStream fos = new FileOutputStream(tmpFile)) {
+                while (totalBytes == 0 || downloaded < totalBytes) {
+                    long rangeEnd = totalBytes > 0
+                        ? Math.min(downloaded + RANGE_CHUNK_BYTES - 1, totalBytes - 1)
+                        : downloaded + RANGE_CHUNK_BYTES - 1;
+
+                    HttpURLConnection dlConn = null;
+                    try {
+                        dlConn = (HttpURLConnection) new URL(streamUrl).openConnection();
+                        dlConn.setRequestMethod("GET");
+                        dlConn.setConnectTimeout(10000);
+                        dlConn.setReadTimeout(15000);
+                        dlConn.setRequestProperty("User-Agent", ANDROID_VR_UA);
+                        dlConn.setRequestProperty("Range", "bytes=" + downloaded + "-" + rangeEnd);
+
+                        int status = dlConn.getResponseCode();
+                        if (status != 200 && status != 206) {
+                            throw new Exception("HTTP " + status);
+                        }
+
+                        if (totalBytes <= 0) {
+                            String cr = dlConn.getHeaderField("Content-Range");
+                            if (cr != null) {
+                                int slash = cr.lastIndexOf('/');
+                                if (slash >= 0 && slash < cr.length() - 1) {
+                                    try {
+                                        totalBytes = Long.parseLong(cr.substring(slash + 1).trim());
+                                    } catch (NumberFormatException ignored) {
+                                        // keep 0
+                                    }
+                                }
+                            }
+                            if (totalBytes <= 0 && status == 200) {
+                                String cl = dlConn.getHeaderField("Content-Length");
+                                if (cl != null) {
+                                    try {
+                                        long parsedCl = Long.parseLong(cl.trim());
+                                        if (parsedCl > 0) totalBytes = parsedCl;
+                                    } catch (NumberFormatException ignored) {
+                                        // keep 0
+                                    }
+                                }
+                            }
+                        }
+
+                        if (totalBytes > MAX_OFFLINE_BYTES) {
+                            throw new Exception("Song too large for offline storage");
+                        }
+
+                        long chunkRead = 0;
+                        try (InputStream is = dlConn.getInputStream()) {
+                            int n;
+                            while ((n = is.read(buffer)) != -1) {
+                                fos.write(buffer, 0, n);
+                                downloaded += n;
+                                chunkRead += n;
+                                if (downloaded > MAX_OFFLINE_BYTES) {
+                                    throw new Exception("Song too large");
+                                }
+                                if (totalBytes > 0) {
+                                    int pct = (int) Math.min(96, Math.max(8, (downloaded * 88L) / totalBytes + 8));
+                                    emitDownloadProgress(videoId, pct, "downloading", downloaded, mimeType, "");
+                                }
+                            }
+                        }
+
+                        if (chunkRead == 0) break;
+                        if (status == 200) break;
+                        if (chunkRead < RANGE_CHUNK_BYTES && totalBytes == 0) break;
+                    } finally {
+                        if (dlConn != null) dlConn.disconnect();
+                    }
+                }
+            }
+
+            if (downloaded < 4096) {
+                //noinspection ResultOfMethodCallIgnored
+                tmpFile.delete();
+                emitDownloadProgress(videoId, 0, "error", 0, mimeType, "Audio stream incomplete");
+                return;
+            }
+
+            String ext = mimeType.contains("webm") ? ".webm" : ".m4a";
+            File finalFile = new File(dir, videoId + ext);
+            deleteOfflineSongFilesExceptTmp(dir, videoId);
+            if (!tmpFile.renameTo(finalFile)) {
+                // Fallback copy if rename fails
+                try (FileInputStream in = new FileInputStream(tmpFile);
+                     FileOutputStream out = new FileOutputStream(finalFile)) {
+                    int n;
+                    while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                }
+                //noinspection ResultOfMethodCallIgnored
+                tmpFile.delete();
+            }
+
+            emitDownloadProgress(videoId, 100, "done", finalFile.length(), mimeType, "");
+        } catch (Exception e) {
+            if (tmpFile.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                tmpFile.delete();
+            }
+            emitDownloadProgress(
+                videoId,
+                0,
+                "error",
+                0,
+                "audio/mp4",
+                e.getMessage() != null ? e.getMessage() : "Download failed"
+            );
+        }
+    }
+
+    private static void deleteOfflineSongFilesExceptTmp(File dir, String videoId) {
+        File m4a = new File(dir, videoId + ".m4a");
+        if (m4a.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            m4a.delete();
+        }
+        File webm = new File(dir, videoId + ".webm");
+        if (webm.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            webm.delete();
+        }
+    }
+
+    private static final Pattern OFFLINE_PATH_PATTERN = Pattern.compile("^/__offline/([A-Za-z0-9_-]{11})(?:\\.(m4a|webm))?$");
+
+    public static WebResourceResponse maybeServeOfflineAudio(Context context, WebResourceRequest request) {
+        if (context == null || request == null || request.getUrl() == null) return null;
+        String path = request.getUrl().getPath();
+        if (path == null || !path.startsWith("/__offline/")) return null;
+
+        Matcher matcher = OFFLINE_PATH_PATTERN.matcher(path);
+        if (!matcher.matches()) {
+            return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);
+        }
+
+        String videoId = matcher.group(1);
+        File file = findOfflineFile(context, videoId);
+        if (file == null || !file.exists()) {
+            return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);
+        }
+
+        String mime = file.getName().endsWith(".webm") ? "audio/webm" : "audio/mp4";
+        long totalLen = file.length();
+        long start = 0;
+        long end = totalLen - 1;
+        boolean isPartial = false;
+
+        Map<String, String> reqHeaders = request.getRequestHeaders();
+        String rangeHeader = reqHeaders != null ? reqHeaders.get("Range") : null;
+        if (rangeHeader == null && reqHeaders != null) {
+            rangeHeader = reqHeaders.get("range");
+        }
+        if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+            String spec = rangeHeader.substring(6).trim();
+            int dash = spec.indexOf('-');
+            if (dash >= 0) {
+                try {
+                    String sPart = spec.substring(0, dash).trim();
+                    String ePart = spec.substring(dash + 1).trim();
+                    if (!sPart.isEmpty()) start = Long.parseLong(sPart);
+                    if (!ePart.isEmpty()) end = Long.parseLong(ePart);
+                    if (end >= totalLen) end = totalLen - 1;
+                    if (start <= end && start >= 0) isPartial = true;
+                } catch (NumberFormatException ignored) {
+                    isPartial = false;
+                }
+            }
+        }
+
+        long contentLen = (end - start) + 1;
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Accept-Ranges", "bytes");
+        headers.put("Content-Type", mime);
+        headers.put("Content-Length", String.valueOf(contentLen));
+        headers.put("Access-Control-Allow-Origin", "*");
+        if (isPartial) {
+            headers.put("Content-Range", "bytes " + start + "-" + end + "/" + totalLen);
+        }
+
+        try {
+            FileInputStream fis = new FileInputStream(file);
+            if (start > 0) {
+                long skipped = 0;
+                while (skipped < start) {
+                    long s = fis.skip(start - skipped);
+                    if (s <= 0) break;
+                    skipped += s;
+                }
+            }
+            return new WebResourceResponse(
+                mime,
+                null,
+                isPartial ? 206 : 200,
+                isPartial ? "Partial Content" : "OK",
+                headers,
+                fis
+            );
+        } catch (Exception e) {
+            return new WebResourceResponse("text/plain", "utf-8", 500, "Error", null, null);
+        }
     }
 }

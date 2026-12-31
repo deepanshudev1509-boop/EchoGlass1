@@ -1,4 +1,5 @@
-import { Heart, Loader2, Palette, Pause, Play, Plus } from 'lucide-react';
+import { CheckCircle2, Download, Heart, Loader2, Palette, Pause, Play, Plus, Shuffle, Trash2, WifiOff } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { DEFAULT_HOME_SECTIONS } from '../config';
 import { CATALOG_SECTIONS, formatTime } from '../data/catalog';
 import { MOOD_PLAYLISTS } from '../data/moods';
@@ -20,6 +21,7 @@ import type {
 import { buildGreeting } from '../utils/greeting';
 import { Artwork } from './Artwork';
 import { getListeningLevel } from './CustomizeStudio';
+import { DownloadButton, type DownloadState } from './DownloadButton';
 import { GlassLogo } from './GlassLogo';
 
 interface HomeScreenProps {
@@ -49,6 +51,13 @@ interface HomeScreenProps {
   userNameColor?: string;
   seasonalTheme?: SeasonalThemeId;
   totalSongsPlayed?: number;
+  activeAppIconUrl?: string;
+  downloadedSongs?: Song[];
+  downloadsStorageText?: string;
+  getDownloadState?: (songId: string) => DownloadState;
+  onDownloadSong?: (song: Song) => void;
+  onDeleteDownload?: (songId: string) => void;
+  onShufflePlay?: (songs: Song[]) => void;
   onPlaySong: (song: Song, queue: Song[]) => void;
   onToggleLike: (song: Song) => void;
   onOpenPlaylistPicker: (song: Song) => void;
@@ -94,6 +103,13 @@ export function HomeScreen({
   userNameColor,
   seasonalTheme = 'none',
   totalSongsPlayed = 0,
+  activeAppIconUrl,
+  downloadedSongs = [],
+  downloadsStorageText = '0 songs, 0 MB',
+  getDownloadState,
+  onDownloadSong,
+  onDeleteDownload,
+  onShufflePlay,
   onPlaySong,
   onToggleLike,
   onOpenPlaylistPicker,
@@ -102,6 +118,29 @@ export function HomeScreen({
   onOpenCustomize,
   onOpenSupport,
 }: HomeScreenProps) {
+  const [confirmDeleteSong, setConfirmDeleteSong] = useState<Song | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef(false);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const startLongPress = (song: Song) => {
+    clearLongPress();
+    longPressTriggeredRef.current = false;
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      setConfirmDeleteSong(song);
+    }, 550);
+  };
+
+  const resolveDlState = (songId: string): DownloadState =>
+    getDownloadState ? getDownloadState(songId) : { status: 'idle', progress: 0 };
+
   const trending = sections[0] ?? CATALOG_SECTIONS[0];
   const featured = trending.songs[1] ?? trending.songs[0] ?? CATALOG_SECTIONS[0].songs[0];
   const isFeaturedActive = currentSong?.id === featured.id;
@@ -203,6 +242,14 @@ export function HomeScreen({
                     <p className="glass-text-muted mt-0.5 truncate text-xs">{song.artist}</p>
                   </div>
                 </button>
+                {onDownloadSong && !song.isLocal && (
+                  <DownloadButton
+                    song={song}
+                    state={resolveDlState(song.id)}
+                    onDownload={onDownloadSong}
+                    size="sm"
+                  />
+                )}
                 <button
                   type="button"
                   onClick={() => onToggleLike(song)}
@@ -272,18 +319,30 @@ export function HomeScreen({
                     </span>
                   </div>
                   <div className="mt-2 px-0.5">
-                    <p
-                      className="truncate font-semibold leading-snug"
-                      style={{
-                        fontSize: `${Math.round(12.5 * Math.min(1.08, resolvedScale))}px`,
-                        color: isActive ? 'var(--accent-color)' : 'var(--text-primary)',
-                      }}
-                    >
-                      {song.title}
-                    </p>
-                    <p className="glass-text-secondary mt-0.5 truncate text-[11px]">
-                      {song.artist}
-                    </p>
+                    <div className="flex items-center justify-between gap-1">
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className="truncate font-semibold leading-snug"
+                          style={{
+                            fontSize: `${Math.round(12.5 * Math.min(1.08, resolvedScale))}px`,
+                            color: isActive ? 'var(--accent-color)' : 'var(--text-primary)',
+                          }}
+                        >
+                          {song.title}
+                        </p>
+                        <p className="glass-text-secondary mt-0.5 truncate text-[11px]">
+                          {song.artist}
+                        </p>
+                      </div>
+                      {onDownloadSong && !song.isLocal && (
+                        <DownloadButton
+                          song={song}
+                          state={resolveDlState(song.id)}
+                          onDownload={onDownloadSong}
+                          size="sm"
+                        />
+                      )}
+                    </div>
                   </div>
                 </button>
               </div>
@@ -355,24 +414,34 @@ export function HomeScreen({
                   </span>
                 </div>
 
-                <div className={isSmall ? 'mt-2 px-0.5 pb-0.5' : 'mt-2.5 px-1 pb-0.5'}>
-                  <p
-                    className={`truncate font-semibold leading-snug ${
-                      isSmall ? 'text-xs' : 'text-[13.5px]'
-                    }`}
-                    style={{
-                      color: isActive ? 'var(--accent-color)' : 'var(--text-primary)',
-                    }}
-                  >
-                    {song.title}
-                  </p>
-                  <p
-                    className={`glass-text-secondary mt-0.5 truncate ${
-                      isSmall ? 'text-[11px]' : 'text-xs'
-                    }`}
-                  >
-                    {song.artist}
-                  </p>
+                <div className={`flex items-center justify-between gap-1 ${isSmall ? 'mt-2 px-0.5 pb-0.5' : 'mt-2.5 px-1 pb-0.5'}`}>
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={`truncate font-semibold leading-snug ${
+                        isSmall ? 'text-xs' : 'text-[13.5px]'
+                      }`}
+                      style={{
+                        color: isActive ? 'var(--accent-color)' : 'var(--text-primary)',
+                      }}
+                    >
+                      {song.title}
+                    </p>
+                    <p
+                      className={`glass-text-secondary mt-0.5 truncate ${
+                        isSmall ? 'text-[11px]' : 'text-xs'
+                      }`}
+                    >
+                      {song.artist}
+                    </p>
+                  </div>
+                  {onDownloadSong && !song.isLocal && (
+                    <DownloadButton
+                      song={song}
+                      state={resolveDlState(song.id)}
+                      onDownload={onDownloadSong}
+                      size="sm"
+                    />
+                  )}
                 </div>
               </button>
             </div>
@@ -421,6 +490,7 @@ export function HomeScreen({
                 logoStyle={logoStyle}
                 logoAnimation={logoAnimation}
                 glowColor={logoGlowColor}
+                iconUrl={activeAppIconUrl}
               />
             )}
             <div className="min-w-0">
@@ -577,6 +647,15 @@ export function HomeScreen({
                 </>
               )}
             </button>
+            {onDownloadSong && !featured.isLocal && (
+              <DownloadButton
+                song={featured}
+                state={resolveDlState(featured.id)}
+                onDownload={onDownloadSong}
+                size="md"
+                variant="glass"
+              />
+            )}
             <button
               type="button"
               onClick={() => onToggleLike(featured)}
@@ -605,6 +684,127 @@ export function HomeScreen({
 
       {/* Customizable ordered Home sections */}
       {orderedSections.map((cfg) => {
+        if (cfg.id === 'downloads') {
+          return (
+            <section key="downloads" aria-label="Downloads" className="space-y-3">
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-emerald-400/35 bg-emerald-400/15"
+                    style={{ color: '#34d399' }}
+                  >
+                    <Download className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h2 className="font-display glass-text-primary text-[19px] font-bold leading-tight tracking-tight">
+                      Downloads
+                    </h2>
+                    <p className="glass-text-muted text-xs tabular-nums">{downloadsStorageText}</p>
+                  </div>
+                </div>
+                {downloadedSongs.length > 0 && (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onPlaySong(downloadedSongs[0], downloadedSongs)}
+                      className="accent-button flex h-8 items-center gap-1 rounded-full px-3 text-xs font-semibold"
+                    >
+                      <Play className="h-3 w-3 fill-current" />
+                      <span>Play</span>
+                    </button>
+                    {onShufflePlay && (
+                      <button
+                        type="button"
+                        onClick={() => onShufflePlay(downloadedSongs)}
+                        aria-label="Shuffle downloaded songs"
+                        className="liquid-glass-button glass-text-primary flex h-8 w-8 items-center justify-center rounded-full"
+                      >
+                        <Shuffle className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {downloadedSongs.length === 0 ? (
+                <div className="liquid-glass-subtle flex items-center gap-3 rounded-[24px] px-4 py-3.5">
+                  <WifiOff className="glass-text-muted h-5 w-5 shrink-0" />
+                  <p className="glass-text-secondary text-xs leading-relaxed">
+                    Tap the download icon on any song to save it for offline playback.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {downloadedSongs.map((song) => {
+                    const isActive = currentSong?.id === song.id;
+                    return (
+                      <div
+                        key={`dl-${song.id}`}
+                        onTouchStart={() => startLongPress(song)}
+                        onTouchEnd={clearLongPress}
+                        onTouchMove={clearLongPress}
+                        onPointerDown={() => startLongPress(song)}
+                        onPointerUp={clearLongPress}
+                        onPointerLeave={clearLongPress}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setConfirmDeleteSong(song);
+                        }}
+                        className="liquid-glass flex select-none items-center gap-3 rounded-[22px] p-2 pr-3 transition-transform active:scale-[0.99]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (longPressTriggeredRef.current) {
+                              longPressTriggeredRef.current = false;
+                              return;
+                            }
+                            onPlaySong(song, downloadedSongs);
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                        >
+                          <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-[14px]">
+                            <Artwork
+                              src={song.thumbnail}
+                              fallbackSrc={song.fallbackCover}
+                              alt={song.title}
+                              className="h-full w-full"
+                            />
+                            {isActive && (
+                              <div className="absolute inset-0 flex items-center justify-center bg-black/45">
+                                {isPlaying ? (
+                                  <Pause className="h-4 w-4 fill-current text-white" />
+                                ) : (
+                                  <Play className="ml-0.5 h-4 w-4 fill-current text-white" />
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className="truncate text-[13.5px] font-semibold leading-snug"
+                              style={{ color: isActive ? 'var(--accent-color)' : 'var(--text-primary)' }}
+                            >
+                              {song.title}
+                            </p>
+                            <p className="glass-text-muted mt-0.5 truncate text-xs">
+                              {song.artist} · {formatTime(song.duration)}
+                            </p>
+                          </div>
+                        </button>
+                        <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: '#34d399' }} />
+                      </div>
+                    );
+                  })}
+                  <p className="glass-text-muted px-1 text-[10.5px]">
+                    Long press a downloaded song to delete it.
+                  </p>
+                </div>
+              )}
+            </section>
+          );
+        }
+
         if (cfg.id === 'recent') {
           if (recentSongs.length === 0) return null;
           return (
@@ -713,6 +913,54 @@ export function HomeScreen({
           </section>
         );
       })}
+
+      {/* Confirm delete downloaded song modal */}
+      {confirmDeleteSong && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 px-6 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Delete downloaded song"
+          onClick={() => setConfirmDeleteSong(null)}
+        >
+          <div
+            className="liquid-glass-strong w-full max-w-[320px] space-y-4 rounded-[28px] p-5 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-300">
+              <Trash2 className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="font-display glass-text-primary text-base font-bold">
+                Delete Download?
+              </h3>
+              <p className="glass-text-secondary mt-1 text-xs leading-relaxed">
+                Remove &ldquo;{confirmDeleteSong.title}&rdquo; from offline storage?
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteSong(null)}
+                className="liquid-glass-button glass-text-primary h-11 rounded-full text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = confirmDeleteSong.id;
+                  setConfirmDeleteSong(null);
+                  onDeleteDownload?.(id);
+                }}
+                className="h-11 rounded-full bg-rose-500 text-xs font-bold text-white transition hover:bg-rose-400 active:scale-95"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

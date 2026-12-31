@@ -72,3 +72,17 @@ cp -f android-native/res/drawable/ic_notif_*.xml "$RES_DIR/drawable/"
 node scripts/patch-android-native.mjs android
 echo "EchoGlass native background playback setup complete."
 
+# Copy all 24 preset App Icon Pack drawables into mipmap-xxxhdpi for dynamic launcher icon switching
+echo "Copying EchoGlass 25 Icon Pack assets..."
+mkdir -p "$RES_DIR/mipmap-xxxhdpi"
+for icon in public/app-icons/*.png; do
+  base="$(basename "$icon" .png)"
+  if [ "$base" = "my-photo" ]; then
+    continue
+  fi
+  safe_name="ic_pack_${base//-/_}.png"
+  cp -f "$icon" "$RES_DIR/mipmap-xxxhdpi/$safe_name"
+done
+echo "App Icon Pack assets copied."
+
+

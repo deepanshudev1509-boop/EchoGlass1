@@ -6,6 +6,7 @@ import { createServer as createViteServer } from 'vite';
 import ytMusicHandler from './api/ytmusic.ts';
 import trackHandler from './api/track.ts';
 import adminStatsHandler from './api/admin-stats.ts';
+import downloadHandler from './api/download.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
@@ -27,6 +28,11 @@ async function startServer() {
 
   app.all('/api/admin-stats', async (req, res) => {
     await adminStatsHandler(req, res);
+  });
+
+  // Mount offline song audio download proxy route
+  app.all('/api/download', async (req, res) => {
+    await downloadHandler(req, res);
   });
 
   if (isProd) {

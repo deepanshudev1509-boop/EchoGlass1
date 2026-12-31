@@ -43,6 +43,7 @@ interface SettingsScreenProps {
   onMusicSourceChange: (source: MusicSource) => Promise<void>;
   onYouTubeKeySaved: (key: string) => Promise<void>;
   onYouTubeKeyRemoved: () => Promise<void>;
+  downloadsStorageText?: string;
 }
 
 const PLAYER_STYLE_OPTIONS: Array<{
@@ -111,6 +112,7 @@ export function SettingsScreen({
   onMusicSourceChange,
   onYouTubeKeySaved,
   onYouTubeKeyRemoved,
+  downloadsStorageText = '0 songs, 0 MB',
 }: SettingsScreenProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -746,6 +748,57 @@ export function SettingsScreen({
           {batteryHint && (
             <p className="glass-text-muted text-center text-[11px]">{batteryHint}</p>
           )}
+        </div>
+      </section>
+
+      {/* Download Quality (Normal / High) */}
+      <section className="liquid-glass space-y-3 rounded-[28px] p-4" aria-label="Download quality">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl"
+              style={{
+                background: 'rgba(52, 211, 153, 0.16)',
+                color: '#34d399',
+              }}
+            >
+              <Download className="h-[18px] w-[18px]" />
+            </div>
+            <div>
+              <h2 className="font-display glass-text-primary text-[15px] font-semibold">
+                Download quality
+              </h2>
+              <p className="glass-text-muted text-xs tabular-nums">
+                {downloadsStorageText} used offline
+              </p>
+            </div>
+          </div>
+        </div>
+        <div className="liquid-glass-subtle grid grid-cols-2 rounded-full p-1">
+          <button
+            type="button"
+            onClick={() => onUpdate({ downloadQuality: 'normal' })}
+            className="h-10 rounded-full text-xs font-semibold transition-all"
+            style={
+              settings.downloadQuality === 'normal'
+                ? { backgroundColor: 'var(--accent-color)', color: '#061016' }
+                : { color: 'var(--text-secondary)' }
+            }
+          >
+            Normal (~128 kbps)
+          </button>
+          <button
+            type="button"
+            onClick={() => onUpdate({ downloadQuality: 'high' })}
+            className="h-10 rounded-full text-xs font-semibold transition-all"
+            style={
+              settings.downloadQuality === 'high'
+                ? { backgroundColor: 'var(--accent-color)', color: '#061016' }
+                : { color: 'var(--text-secondary)' }
+            }
+          >
+            High (Best audio)
+          </button>
         </div>
       </section>
 

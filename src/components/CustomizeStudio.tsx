@@ -54,6 +54,7 @@ import {
   triggerVibration,
 } from '../utils/haptics';
 import { compressImageFile } from '../utils/image';
+import { AppIconPackPicker } from './AppIconPackPicker';
 import { AudioVisualizer } from './AudioVisualizer';
 import { GlassLogo } from './GlassLogo';
 
@@ -86,6 +87,7 @@ type StudioSectionId =
   | 'profile'
   | 'splash'
   | 'icons'
+  | 'app-icon'
   | 'motion'
   | 'vibration'
   | 'song-anim';
@@ -108,6 +110,7 @@ const SECTION_KEYWORDS: Record<StudioSectionId, string> = {
   profile: 'profile banner photo frame gold neon glass ring username font color greeting level badge beginner music lover dj king',
   splash: 'splash screen toggle on off text animation zoom wave ripple fade glow',
   icons: 'icon pack style outline bold neon glow minimal thin size',
+  'app-icon': 'app icon home screen launcher 25 packs classic blue neon gaming golden royal pink dream purple galaxy green forest red fire orange sunset cyan ice black amoled white minimal rainbow party music note headphone vinyl disc cassette guitar mic dj heart star crown diamond flame my photo gallery',
   motion: 'animation speed slow normal fast page transition fade slide zoom',
   vibration: 'vibration haptic feedback off light medium strong test vibrate',
   'song-anim': 'song change animation slide flip zoom fade cover preview',
@@ -115,6 +118,7 @@ const SECTION_KEYWORDS: Record<StudioSectionId, string> = {
 
 const STUDIO_TABS: Array<{ id: 'all' | StudioSectionId; label: string }> = [
   { id: 'all', label: 'All' },
+  { id: 'app-icon', label: 'App Icon' },
   { id: 'themes', label: 'Themes' },
   { id: 'seasonal', label: 'Seasonal' },
   { id: 'gradient', label: 'Gradient' },
@@ -457,6 +461,17 @@ export function CustomizeStudio({
             );
           })}
         </div>
+      )}
+
+      {/* 0. 25 APP ICON PACKS (Home Screen & In-App Icon) */}
+      {show('app-icon') && (
+        <AppIconPackPicker
+          activePackId={settings.appIconPack}
+          customAppIcon={settings.customAppIcon}
+          onApply={(packId, customPhoto) =>
+            onUpdate({ appIconPack: packId, customAppIcon: customPhoto })
+          }
+        />
       )}
 
       {/* 1. THEME MODE (HUD cards with 3-color dots + Dynamic Color toggle) */}

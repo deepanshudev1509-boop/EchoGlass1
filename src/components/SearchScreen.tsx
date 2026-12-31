@@ -6,6 +6,7 @@ import { extractYouTubeVideoId, searchYouTubeSongs } from '../services/youtube';
 import { searchWithYouTubeMusic } from '../services/ytmusic';
 import type { MusicSource, Song } from '../types';
 import { Artwork } from './Artwork';
+import { DownloadButton, type DownloadState } from './DownloadButton';
 
 interface SearchScreenProps {
   musicSource: MusicSource;
@@ -17,6 +18,8 @@ interface SearchScreenProps {
   onPlaySong: (song: Song, queue: Song[]) => void;
   onToggleLike: (song: Song) => void;
   onOpenPlaylistPicker: (song: Song) => void;
+  getDownloadState?: (songId: string) => DownloadState;
+  onDownloadSong?: (song: Song) => void;
 }
 
 const BROWSE_MOODS = [
@@ -38,6 +41,8 @@ export function SearchScreen({
   onPlaySong,
   onToggleLike,
   onOpenPlaylistPicker,
+  getDownloadState,
+  onDownloadSong,
 }: SearchScreenProps) {
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<Song[]>([]);
@@ -231,15 +236,27 @@ export function SearchScreen({
                       </div>
                     </button>
 
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      {onDownloadSong && !song.isLocal && (
+                        <DownloadButton
+                          song={song}
+                          state={
+                            getDownloadState
+                              ? getDownloadState(song.id)
+                              : { status: 'idle', progress: 0 }
+                          }
+                          onDownload={onDownloadSong}
+                          size="sm"
+                        />
+                      )}
                       <button
                         type="button"
                         onClick={() => onToggleLike(song)}
                         aria-label={isLiked ? 'Unlike' : 'Like'}
-                        className="flex h-10 w-10 items-center justify-center rounded-full transition-transform active:scale-90"
+                        className="flex h-9 w-9 items-center justify-center rounded-full transition-transform active:scale-90"
                       >
                         <Heart
-                          className="h-[18px] w-[18px]"
+                          className="h-[17px] w-[17px]"
                           style={{
                             color: isLiked ? 'var(--accent-color)' : 'var(--text-secondary)',
                             fill: isLiked ? 'var(--accent-color)' : 'none',
@@ -250,9 +267,9 @@ export function SearchScreen({
                         type="button"
                         onClick={() => onOpenPlaylistPicker(song)}
                         aria-label="Add to playlist"
-                        className="glass-text-secondary flex h-10 w-10 items-center justify-center rounded-full transition-transform active:scale-90"
+                        className="glass-text-secondary flex h-9 w-9 items-center justify-center rounded-full transition-transform active:scale-90"
                       >
-                        <Plus className="h-[18px] w-[18px]" />
+                        <Plus className="h-[17px] w-[17px]" />
                       </button>
                     </div>
                   </div>

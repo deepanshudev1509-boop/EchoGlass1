@@ -54,6 +54,7 @@ export const CATEGORY_COVERS = {
 } as const;
 
 export const DEFAULT_HOME_SECTIONS: HomeSectionConfig[] = [
+  { id: 'downloads', label: 'Downloads', visible: true },
   { id: 'recent', label: 'Recently Played', visible: true },
   { id: 'mood', label: 'Mood', visible: true },
   { id: 'new_releases', label: 'New Releases', visible: true },
@@ -161,6 +162,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   musicSource: 'ytmusic',
   dataSaver: true,
   backgroundPlay: true,
+  downloadQuality: 'normal',
+  appIconPack: 'classic-blue',
+  customAppIcon: null,
 
   equalizer: {
     preset: 'flat',
@@ -182,6 +186,7 @@ export const STORAGE_KEYS = {
   notifPermissionAsked: 'echoglass_notif_prompt_asked_v1',
   installDeviceId: 'echoglass_device_id_v1',
   installFirstOpen: 'echoglass_first_open_v1',
+  downloadsMeta: 'echoglass_downloads_meta_v1',
 } as const;
 
 /** Parses one or multiple YouTube Data API keys (comma/newline separated) for automatic rotation. */

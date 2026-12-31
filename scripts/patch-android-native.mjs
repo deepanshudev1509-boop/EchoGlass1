@@ -15,7 +15,7 @@ function patchGradle(filePath) {
     { key: 'androidx.palette:palette:', line: '    implementation "androidx.palette:palette:1.0.0"' },
   ];
 
-  const TARGET_VERSION_CODE = 3;
+  const TARGET_VERSION_CODE = 5;
   const versionMatch = content.match(/versionCode\s+(\d+)/);
   if (versionMatch) {
     const currentCode = Number(versionMatch[1]);
@@ -109,16 +109,54 @@ function patchManifest(filePath) {
         </receiver>`);
   }
 
-  if (additions.length > 0) {
+  const iconPackIds = [
+    'classic-blue', 'neon-gaming', 'golden-royal', 'pink-dream', 'purple-galaxy',
+    'green-forest', 'red-fire', 'orange-sunset', 'cyan-ice', 'black-amoled',
+    'white-minimal', 'rainbow-party', 'music-note', 'headphone', 'vinyl-disc',
+    'cassette', 'guitar', 'mic', 'dj-disc', 'heart-music',
+    'star-glow', 'crown-royal', 'diamond', 'flame',
+  ];
+
+  // Move LAUNCHER category off MainActivity (strictly inside </activity> so re-runs are idempotent)
+  content = content.replace(
+    /(<activity[^>]*android:name="[^"]*MainActivity"(?:(?!<\/activity>)[\s\S])*?)<category\s+android:name="android\.intent\.category\.LAUNCHER"\s*\/>/i,
+    '$1'
+  );
+
+  const aliasAdditions = [];
+  for (const id of iconPackIds) {
+    const safe = id.replace(/-/g, '_');
+    const aliasName = `.IconAlias_${safe}`;
+    const enabledByDefault = id === 'classic-blue' ? 'true' : 'false';
+    if (!content.includes(aliasName)) {
+      aliasAdditions.push(`
+        <activity-alias
+            android:name="${aliasName}"
+            android:enabled="${enabledByDefault}"
+            android:exported="true"
+            android:icon="@mipmap/ic_pack_${safe}"
+            android:roundIcon="@mipmap/ic_pack_${safe}"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>`);
+    }
+  }
+
+  const allAdditions = [...additions, ...aliasAdditions];
+  if (allAdditions.length > 0) {
     const appClose = content.indexOf('</application>');
     if (appClose === -1) {
       throw new Error('Invalid AndroidManifest.xml: missing </application>');
     }
-    content = content.slice(0, appClose) + additions.join('\n') + '\n    ' + content.slice(appClose);
+    content = content.slice(0, appClose) + allAdditions.join('\n') + '\n    ' + content.slice(appClose);
   }
 
   fs.writeFileSync(filePath, content, 'utf8');
-  console.log('Patched AndroidManifest.xml for background media playback.');
+  console.log('Patched AndroidManifest.xml for background media playback and 25 icon packs.');
 }
 
 patchGradle(gradlePath);

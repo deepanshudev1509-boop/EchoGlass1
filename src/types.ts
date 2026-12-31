@@ -8,6 +8,7 @@ export type SectionKey =
   | 'phonk';
 
 export type HomeSectionId =
+  | 'downloads'
   | 'recent'
   | 'mood'
   | 'new_releases'
@@ -39,6 +40,7 @@ export interface Song {
   fallbackCover: string;
   plays?: string;
   isLocal?: boolean;
+  isDownloaded?: boolean;
   fileName?: string;
   sizeBytes?: number;
   mimeType?: string;
@@ -134,6 +136,33 @@ export type ProgressBarStyle = 'thin' | 'thick-glass' | 'waveform' | 'dots';
 export type ProfileFrame = 'gold-ring' | 'neon-ring' | 'glass-ring' | 'none';
 export type SplashAnimation = 'zoom-in' | 'wave-ripple' | 'fade-glow';
 export type IconStyle = 'outline' | 'bold' | 'neon-glow' | 'minimal-thin';
+export type DownloadQuality = 'normal' | 'high';
+export type AppIconPackId =
+  | 'classic-blue'
+  | 'neon-gaming'
+  | 'golden-royal'
+  | 'pink-dream'
+  | 'purple-galaxy'
+  | 'green-forest'
+  | 'red-fire'
+  | 'orange-sunset'
+  | 'cyan-ice'
+  | 'black-amoled'
+  | 'white-minimal'
+  | 'rainbow-party'
+  | 'music-note'
+  | 'headphone'
+  | 'vinyl-disc'
+  | 'cassette'
+  | 'guitar'
+  | 'mic'
+  | 'dj-disc'
+  | 'heart-music'
+  | 'star-glow'
+  | 'crown-royal'
+  | 'diamond'
+  | 'flame'
+  | 'my-photo';
 
 export interface HomeSectionConfig {
   id: HomeSectionId;
@@ -258,6 +287,11 @@ export interface AppSettings {
   // Playback quality & background play
   dataSaver: boolean;
   backgroundPlay: boolean;
+  downloadQuality: DownloadQuality;
+
+  // App Home Screen Icon Pack (25 packs)
+  appIconPack: AppIconPackId;
+  customAppIcon: string | null;
 
   // Audio FX
   equalizer: EqSettings;

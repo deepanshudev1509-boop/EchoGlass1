@@ -2,13 +2,17 @@ package com.echoglass.app;
 
 import android.annotation.SuppressLint;
 import android.os.Bundle;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebViewClient;
 
 /**
- * Custom Capacitor MainActivity that wires the EchoGlassNative JS bridge and keeps
- * WebView audio & timers alive while music plays in the background.
+ * Custom Capacitor MainActivity that wires the EchoGlassNative JS bridge, serves
+ * offline downloaded songs from app-private storage, and keeps WebView audio &
+ * timers alive while music plays in the background.
  */
 public class MainActivity extends BridgeActivity {
 
@@ -32,6 +36,18 @@ public class MainActivity extends BridgeActivity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+
+        this.bridge.setWebViewClient(new BridgeWebViewClient(this.bridge) {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                WebResourceResponse offline = EchoGlassBridge.maybeServeOfflineAudio(
+                    MainActivity.this,
+                    request
+                );
+                if (offline != null) return offline;
+                return super.shouldInterceptRequest(view, request);
+            }
+        });
 
         if (nativeBridge == null) {
             nativeBridge = new EchoGlassBridge(this, webView);

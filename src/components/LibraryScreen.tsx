@@ -23,6 +23,7 @@ import {
 } from '../services/localSongs';
 import type { Playlist, Song } from '../types';
 import { Artwork } from './Artwork';
+import { DownloadButton, type DownloadState } from './DownloadButton';
 
 interface LibraryScreenProps {
   likedSongs: Song[];
@@ -39,6 +40,8 @@ interface LibraryScreenProps {
   onOpenPlaylistPicker: (song: Song) => void;
   onImportLocalSongs: (files: FileList) => Promise<number>;
   onDeleteLocalSong: (songId: string) => Promise<void>;
+  getDownloadState?: (songId: string) => DownloadState;
+  onDownloadSong?: (song: Song) => void;
 }
 
 export function LibraryScreen({
@@ -56,6 +59,8 @@ export function LibraryScreen({
   onOpenPlaylistPicker,
   onImportLocalSongs,
   onDeleteLocalSong,
+  getDownloadState,
+  onDownloadSong,
 }: LibraryScreenProps) {
   const [segment, setSegment] = useState<'liked' | 'playlists'>('liked');
   const [openPlaylistId, setOpenPlaylistId] = useState<string | null>(null);
@@ -266,8 +271,7 @@ export function LibraryScreen({
                       </p>
                     </div>
                   </button>
-                  {/* Download button ONLY for local offline songs, never YouTube */}
-                  {song.isLocal && (
+                  {song.isLocal && !song.isDownloaded ? (
                     <button
                       type="button"
                       onClick={() => handleDownloadSong(song)}
@@ -280,7 +284,18 @@ export function LibraryScreen({
                         <Download className="h-4 w-4" />
                       )}
                     </button>
-                  )}
+                  ) : onDownloadSong ? (
+                    <DownloadButton
+                      song={song}
+                      state={
+                        getDownloadState
+                          ? getDownloadState(song.id)
+                          : { status: 'idle', progress: 0 }
+                      }
+                      onDownload={onDownloadSong}
+                      size="sm"
+                    />
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => onRemoveSongFromPlaylist(openedPlaylist.id, song.id)}
@@ -653,18 +668,28 @@ export function LibraryScreen({
                     </button>
 
                     <div className="flex shrink-0 items-center gap-1">
-                      {/* Download ONLY on local Mere Gaane songs, never YouTube */}
-                      {song.isLocal && (
+                      {song.isLocal && !song.isDownloaded ? (
                         <button
                           type="button"
                           onClick={() => handleDownloadSong(song)}
                           aria-label={`Download ${song.title}`}
-                          className="flex h-10 w-10 items-center justify-center rounded-full"
+                          className="flex h-9 w-9 items-center justify-center rounded-full"
                           style={{ color: 'var(--accent-color)' }}
                         >
-                          <Download className="h-[18px] w-[18px]" />
+                          <Download className="h-[17px] w-[17px]" />
                         </button>
-                      )}
+                      ) : onDownloadSong ? (
+                        <DownloadButton
+                          song={song}
+                          state={
+                            getDownloadState
+                              ? getDownloadState(song.id)
+                              : { status: 'idle', progress: 0 }
+                          }
+                          onDownload={onDownloadSong}
+                          size="sm"
+                        />
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => onToggleLike(song)}

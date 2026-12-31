@@ -2,6 +2,7 @@ import { ArrowLeft, Heart, Pause, Play, Plus, Shuffle } from 'lucide-react';
 import { ALL_CATALOG_SONGS, formatTime } from '../data/catalog';
 import type { MoodPlaylist, Song } from '../types';
 import { Artwork } from './Artwork';
+import { DownloadButton, type DownloadState } from './DownloadButton';
 
 interface MoodPlaylistScreenProps {
   mood: MoodPlaylist;
@@ -13,6 +14,8 @@ interface MoodPlaylistScreenProps {
   onShufflePlay: (songs: Song[]) => void;
   onToggleLike: (song: Song) => void;
   onOpenPlaylistPicker: (song: Song) => void;
+  getDownloadState?: (songId: string) => DownloadState;
+  onDownloadSong?: (song: Song) => void;
 }
 
 export function MoodPlaylistScreen({
@@ -25,6 +28,8 @@ export function MoodPlaylistScreen({
   onShufflePlay,
   onToggleLike,
   onOpenPlaylistPicker,
+  getDownloadState,
+  onDownloadSong,
 }: MoodPlaylistScreenProps) {
   const songs = mood.songIds
     .map((id) => ALL_CATALOG_SONGS.find((s) => s.id === id))
@@ -131,15 +136,27 @@ export function MoodPlaylistScreen({
                 </div>
               </button>
 
-              <div className="flex shrink-0 items-center gap-1">
+              <div className="flex shrink-0 items-center gap-0.5">
+                {onDownloadSong && !song.isLocal && (
+                  <DownloadButton
+                    song={song}
+                    state={
+                      getDownloadState
+                        ? getDownloadState(song.id)
+                        : { status: 'idle', progress: 0 }
+                    }
+                    onDownload={onDownloadSong}
+                    size="sm"
+                  />
+                )}
                 <button
                   type="button"
                   onClick={() => onToggleLike(song)}
                   aria-label={isLiked ? 'Unlike' : 'Like'}
-                  className="flex h-10 w-10 items-center justify-center rounded-full"
+                  className="flex h-9 w-9 items-center justify-center rounded-full"
                 >
                   <Heart
-                    className="h-[18px] w-[18px]"
+                    className="h-[17px] w-[17px]"
                     style={{
                       color: isLiked ? 'var(--accent-color)' : 'var(--text-secondary)',
                       fill: isLiked ? 'var(--accent-color)' : 'none',
@@ -150,9 +167,9 @@ export function MoodPlaylistScreen({
                   type="button"
                   onClick={() => onOpenPlaylistPicker(song)}
                   aria-label="Add to playlist"
-                  className="glass-text-secondary flex h-10 w-10 items-center justify-center rounded-full"
+                  className="glass-text-secondary flex h-9 w-9 items-center justify-center rounded-full"
                 >
-                  <Plus className="h-[18px] w-[18px]" />
+                  <Plus className="h-[17px] w-[17px]" />
                 </button>
               </div>
             </div>
