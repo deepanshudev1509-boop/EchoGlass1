@@ -28,9 +28,8 @@ export const DEVELOPER_QR_IMAGE_URL = '/assets/aistudio/IMG-20261027-WA0029_32ba
  *  APP VERSION & UPDATE CHECK
  * =========================================================================
  */
-export const APP_VERSION = '1.0.0';
-export const VERSION_CHECK_URL =
-  'https://raw.githubusercontent.com/deepanshudev1509-boop/EchoGlass1/main/version.json';
+export const APP_VERSION = '1.9.0';
+export const VERSION_CHECK_URL = 'https://echo-glass-website.vercel.app/version.json';
 
 /**
  * =========================================================================

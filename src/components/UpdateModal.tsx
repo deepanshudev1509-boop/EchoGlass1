@@ -1,15 +1,30 @@
-import { Download, Sparkles } from 'lucide-react';
+import { Check, Download } from 'lucide-react';
 import { useEffect } from 'react';
 import { sanitizeApkUrl, type UpdateManifest } from '../services/updateCheck';
+import type { LogoAnimation, LogoStyle } from '../types';
+import { GlassLogo } from './GlassLogo';
 
 interface UpdateModalProps {
   manifest: UpdateManifest;
   force: boolean;
+  iconUrl?: string;
+  logoStyle?: LogoStyle;
+  logoAnimation?: LogoAnimation;
+  glowColor?: string;
   onLater: () => void;
 }
 
-export function UpdateModal({ manifest, force, onLater }: UpdateModalProps) {
-  const safeUrl = sanitizeApkUrl(manifest.apkUrl);
+export function UpdateModal({
+  manifest,
+  force,
+  iconUrl,
+  logoStyle = 'neon-icon',
+  logoAnimation = 'pulse',
+  glowColor,
+  onLater,
+}: UpdateModalProps) {
+  const safeUrl = sanitizeApkUrl(manifest.downloadUrl || manifest.apkUrl);
+  const changesList = manifest.changes.length > 0 ? manifest.changes : [manifest.notes];
 
   // Prevent Escape closing when force update is required
   useEffect(() => {
@@ -36,7 +51,8 @@ export function UpdateModal({ manifest, force, onLater }: UpdateModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/65 p-5 backdrop-blur-md"
+      className="fixed inset-0 z-[120] flex items-center justify-center overscroll-none bg-black/70 p-5 backdrop-blur-md"
+      style={{ touchAction: 'none' }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="update-modal-title"
@@ -45,42 +61,75 @@ export function UpdateModal({ manifest, force, onLater }: UpdateModalProps) {
       }}
     >
       <div
-        className="animate-zoom-in liquid-glass-strong w-full max-w-[340px] space-y-4 rounded-[30px] border border-white/25 p-6 text-center shadow-2xl"
+        className="animate-zoom-in liquid-glass-strong w-full max-w-[348px] space-y-5 rounded-[30px] border border-white/25 p-6 text-center shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div
-          className="mx-auto flex h-14 w-14 items-center justify-center rounded-full"
-          style={{
-            background: 'rgba(var(--accent-rgb), 0.2)',
-            color: 'var(--accent-color)',
-            boxShadow: '0 0 26px -4px rgba(var(--accent-rgb), 0.6)',
-          }}
-        >
-          <Sparkles className="h-7 w-7" />
+        {/* EchoGlass icon with soft glow */}
+        <div className="relative mx-auto flex h-20 w-20 items-center justify-center">
+          <div
+            className="pointer-events-none absolute inset-0 rounded-full blur-xl opacity-75"
+            style={{
+              background: glowColor || 'var(--accent-color)',
+            }}
+            aria-hidden="true"
+          />
+          <div className="relative z-10">
+            <GlassLogo
+              size={72}
+              isPlaying
+              logoStyle={logoStyle}
+              logoAnimation={logoAnimation}
+              glowColor={glowColor}
+              iconUrl={iconUrl}
+            />
+          </div>
         </div>
 
-        <div className="space-y-1.5">
+        {/* Title and version headline */}
+        <div className="space-y-1">
           <h2
             id="update-modal-title"
             className="font-display glass-text-primary text-xl font-bold tracking-tight"
           >
-            New Update Available
+            {manifest.title || 'New Update Available'}
           </h2>
-          <p className="text-xs font-semibold" style={{ color: 'var(--accent-color)' }}>
-            Version {manifest.latestVersion} is ready
+          <p className="text-sm font-semibold" style={{ color: 'var(--accent-color)' }}>
+            Version {manifest.latestVersion} is here
           </p>
         </div>
 
-        <p className="glass-text-secondary text-sm leading-relaxed">
-          {force ? 'Please update EchoGlass to continue.' : manifest.notes}
-        </p>
+        {/* What's new checklist */}
+        {changesList.length > 0 && (
+          <div className="liquid-glass-subtle rounded-2xl border border-white/10 p-3.5 text-left">
+            <p className="glass-text-muted mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em]">
+              What&apos;s new
+            </p>
+            <ul className="eg-scrollable no-scrollbar max-h-40 space-y-2">
+              {changesList.map((item, idx) => (
+                <li key={`${idx}-${item}`} className="flex items-start gap-2.5 text-xs leading-relaxed">
+                  <span
+                    className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
+                    style={{
+                      backgroundColor: 'rgba(var(--accent-rgb), 0.2)',
+                      color: 'var(--accent-color)',
+                    }}
+                  >
+                    <Check className="h-2.5 w-2.5 stroke-[3]" />
+                  </span>
+                  <span className="glass-text-primary">{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
-        <div className="space-y-2.5 pt-1">
+        {/* Action buttons */}
+        <div className="space-y-2 pt-0.5">
           <button
             type="button"
             onClick={handleUpdateClick}
             disabled={!safeUrl}
-            className="accent-button flex h-12 w-full items-center justify-center gap-2 rounded-full text-sm font-semibold disabled:opacity-50"
+            className="accent-button flex h-12 w-full items-center justify-center gap-2 rounded-full text-sm font-bold shadow-lg disabled:opacity-50"
           >
             <Download className="h-4 w-4" />
             <span>Update Now</span>
@@ -90,7 +139,7 @@ export function UpdateModal({ manifest, force, onLater }: UpdateModalProps) {
             <button
               type="button"
               onClick={onLater}
-              className="liquid-glass-button glass-text-primary flex h-11 w-full items-center justify-center rounded-full text-sm font-semibold"
+              className="mx-auto flex h-9 items-center justify-center rounded-full px-5 text-xs font-medium text-white/70 transition-colors hover:text-white active:scale-95"
             >
               Later
             </button>

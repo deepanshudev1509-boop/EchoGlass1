@@ -15,7 +15,7 @@ function patchGradle(filePath) {
     { key: 'androidx.palette:palette:', line: '    implementation "androidx.palette:palette:1.0.0"' },
   ];
 
-  const TARGET_VERSION_CODE = 5;
+  const TARGET_VERSION_CODE = 6;
   const versionMatch = content.match(/versionCode\s+(\d+)/);
   if (versionMatch) {
     const currentCode = Number(versionMatch[1]);

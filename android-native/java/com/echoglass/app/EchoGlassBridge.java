@@ -137,6 +137,23 @@ public class EchoGlassBridge {
     }
 
     @JavascriptInterface
+    public void exitApp() {
+        MAIN_HANDLER.post(() -> {
+            Activity activity = activityRef.get();
+            if (activity == null || activity.isFinishing()) return;
+            try {
+                if (MediaPlaybackService.isCurrentlyPlaying()) {
+                    activity.moveTaskToBack(true);
+                } else {
+                    activity.finish();
+                }
+            } catch (Exception ignored) {
+                // Ignore
+            }
+        });
+    }
+
+    @JavascriptInterface
     public void setBackgroundPlayEnabled(boolean enabled) {
         SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         prefs.edit().putBoolean(KEY_BG_PLAY, enabled).apply();
@@ -390,39 +407,195 @@ public class EchoGlassBridge {
 
     @JavascriptInterface
     public void downloadSongNative(final String videoId, final String quality) {
+        downloadSongNativeWithMeta(videoId, quality, "", "");
+    }
+
+    @JavascriptInterface
+    public void downloadSongNativeWithMeta(
+        final String videoId,
+        final String quality,
+        final String title,
+        final String artist
+    ) {
         if (videoId == null || !VIDEO_ID_PATTERN.matcher(videoId).matches()) {
             emitDownloadProgress(videoId, 0, "error", 0, "audio/mp4", "Invalid song ID");
             return;
         }
         final boolean preferHigh = "high".equalsIgnoreCase(quality);
-        Thread worker = new Thread(() -> runNativeDownload(videoId, preferHigh), "eg-dl-" + videoId);
+        final String safeTitle = title != null ? title.trim() : "";
+        final String safeArtist = artist != null ? artist.trim() : "";
+        Thread worker = new Thread(
+            () -> runNativeDownload(videoId, preferHigh, safeTitle, safeArtist),
+            "eg-dl-" + videoId
+        );
         worker.setDaemon(true);
         worker.start();
     }
 
-    private void runNativeDownload(String videoId, boolean preferHigh) {
+    private static String cleanQueryText(String raw) {
+        if (raw == null) return "";
+        return raw
+            .replaceAll("(?i)\\(.*?(official|video|audio|lyrics|lyric|mv|hd|4k|full song|feat\\.?|ft\\.?).*?\\)", " ")
+            .replaceAll("\\[.*?\\]", " ")
+            .replaceAll("\\|.*", " ")
+            .replaceAll("(?i)\\b(official|video|audio|lyrics|lyric|full song|music video|hd|4k|mp3)\\b", " ")
+            .replace("&amp;", "&")
+            .replaceAll("\\s+", " ")
+            .trim();
+    }
+
+    private static String resolveFromSaavnNative(String title, String artist, boolean preferHigh) {
+        String cleanTitle = cleanQueryText(title);
+        if (cleanTitle.isEmpty()) return null;
+        String cleanArtist = cleanQueryText(artist);
+        int sep = cleanArtist.indexOf(',');
+        if (sep > 0) cleanArtist = cleanArtist.substring(0, sep).trim();
+
+        String[] queries = cleanArtist.isEmpty()
+            ? new String[]{cleanTitle}
+            : new String[]{cleanTitle + " " + cleanArtist, cleanTitle};
+        String lowerTitle = cleanTitle.toLowerCase();
+        String[] titleWords = lowerTitle.replaceAll("[^a-z0-9\\s]", " ").trim().split("\\s+");
+        String[] artistWords = cleanArtist.isEmpty()
+            ? new String[0]
+            : cleanArtist.toLowerCase().replaceAll("[^a-z0-9\\s]", " ").trim().split("\\s+");
+
+        for (String q : queries) {
+            HttpURLConnection conn = null;
+            try {
+                String encoded = java.net.URLEncoder.encode(q, "UTF-8");
+                URL url = new URL("https://saavn.sumit.co/api/search/songs?query=" + encoded + "&limit=6");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(9000);
+                conn.setRequestProperty("Accept", "application/json");
+                if (conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) continue;
+
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)
+                )) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+
+                JSONObject root = new JSONObject(sb.toString());
+                JSONObject data = root.optJSONObject("data");
+                JSONArray results = data != null ? data.optJSONArray("results") : null;
+                if (results == null) continue;
+
+                double bestScore = -1;
+                String bestUrl = null;
+                for (int i = 0; i < results.length(); i++) {
+                    JSONObject item = results.optJSONObject(i);
+                    if (item == null) continue;
+                    String candTitle = item.optString("name", "").replace("&amp;", "&").toLowerCase();
+                    JSONArray dlUrls = item.optJSONArray("downloadUrl");
+                    if (dlUrls == null || dlUrls.length() == 0) continue;
+
+                    StringBuilder candArtistsSb = new StringBuilder();
+                    JSONObject artistsObj = item.optJSONObject("artists");
+                    JSONArray primary = artistsObj != null ? artistsObj.optJSONArray("primary") : null;
+                    if (primary != null) {
+                        for (int a = 0; a < primary.length(); a++) {
+                            JSONObject ao = primary.optJSONObject(a);
+                            if (ao != null) candArtistsSb.append(' ').append(ao.optString("name", "").toLowerCase());
+                        }
+                    }
+                    String candArtists = candArtistsSb.toString();
+
+                    int tHits = 0;
+                    int tTotal = 0;
+                    for (String w : titleWords) {
+                        if (w.length() < 2) continue;
+                        tTotal++;
+                        if (candTitle.contains(w)) tHits++;
+                    }
+                    if (tTotal > 0 && tHits == 0) continue;
+
+                    int aHits = 0;
+                    int aTotal = 0;
+                    for (String w : artistWords) {
+                        if (w.length() < 2) continue;
+                        aTotal++;
+                        if (candArtists.contains(w)) aHits++;
+                    }
+                    double score = (tTotal > 0 ? (tHits * 10.0) / tTotal : 0)
+                        + (aTotal > 0 ? (aHits * 6.0) / aTotal : 0)
+                        + (candTitle.equals(lowerTitle) ? 3.0 : 0.0);
+
+                    if (score > bestScore && score >= 5.0) {
+                        String[] prefs = preferHigh
+                            ? new String[]{"320kbps", "160kbps", "96kbps"}
+                            : new String[]{"160kbps", "96kbps", "320kbps"};
+                        String picked = null;
+                        for (String p : prefs) {
+                            for (int k = 0; k < dlUrls.length(); k++) {
+                                JSONObject uo = dlUrls.optJSONObject(k);
+                                if (uo != null && p.equals(uo.optString("quality"))) {
+                                    String candidate = uo.optString("url", "");
+                                    if (candidate.startsWith("https://")) {
+                                        picked = candidate;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (picked != null) break;
+                        }
+                        if (picked == null) {
+                            JSONObject last = dlUrls.optJSONObject(dlUrls.length() - 1);
+                            if (last != null) {
+                                String candidate = last.optString("url", "");
+                                if (candidate.startsWith("https://")) picked = candidate;
+                            }
+                        }
+                        if (picked != null) {
+                            bestScore = score;
+                            bestUrl = picked;
+                        }
+                    }
+                }
+                if (bestUrl != null) return bestUrl;
+            } catch (Exception ignored) {
+                // try next query
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+        return null;
+    }
+
+    private void runNativeDownload(String videoId, boolean preferHigh, String title, String artist) {
         File dir = getOfflineDir(appContext);
         File tmpFile = new File(dir, videoId + ".tmp");
         emitDownloadProgress(videoId, 3, "downloading", 0, "audio/mp4", "");
 
         try {
             // 1. Resolve audio stream URL directly via YouTube ANDROID_VR on the user's phone IP
+            String[] endpoints = new String[]{
+                "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+                "https://music.youtube.com/youtubei/v1/player?prettyPrint=false"
+            };
             String[] regions = new String[]{"IN", "US"};
             String streamUrl = null;
             String mimeType = "audio/mp4";
             long contentLength = 0;
             String lastReason = "Stream unavailable";
 
-            for (String gl : regions) {
+            outer:
+            for (String endpoint : endpoints) {
+                for (String gl : regions) {
                 HttpURLConnection conn = null;
                 try {
-                    URL apiUrl = new URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false");
+                    URL apiUrl = new URL(endpoint);
                     conn = (HttpURLConnection) apiUrl.openConnection();
                     conn.setRequestMethod("POST");
                     conn.setConnectTimeout(10000);
                     conn.setReadTimeout(12000);
                     conn.setDoOutput(true);
                     conn.setRequestProperty("Content-Type", "application/json");
+                    conn.setRequestProperty("Accept", "application/json");
                     conn.setRequestProperty("User-Agent", ANDROID_VR_UA);
 
                     JSONObject client = new JSONObject();
@@ -504,12 +677,23 @@ public class EchoGlassBridge {
                         streamUrl = picked.optString("url");
                         mimeType = picked.optString("mimeType", "audio/mp4").split(";")[0].trim();
                         contentLength = picked.optLong("contentLength", 0);
-                        break;
+                        break outer;
                     }
                 } catch (Exception e) {
                     lastReason = e.getMessage() != null ? e.getMessage() : "Network error";
                 } finally {
                     if (conn != null) conn.disconnect();
+                }
+                }
+            }
+
+            // 1b. Public AAC fallback if YouTube blocked or returned no audio stream
+            if ((streamUrl == null || streamUrl.isEmpty()) && !title.isEmpty()) {
+                String fallbackUrl = resolveFromSaavnNative(title, artist, preferHigh);
+                if (fallbackUrl != null && !fallbackUrl.isEmpty()) {
+                    streamUrl = fallbackUrl;
+                    mimeType = "audio/mp4";
+                    contentLength = 0;
                 }
             }
 
@@ -533,9 +717,12 @@ public class EchoGlassBridge {
 
             long downloaded = 0;
             long totalBytes = contentLength;
+            int lastReportedPct = 8;
             byte[] buffer = new byte[16 * 1024];
 
             try (FileOutputStream fos = new FileOutputStream(tmpFile)) {
+                String activeUrl = streamUrl;
+                int redirectCount = 0;
                 while (totalBytes == 0 || downloaded < totalBytes) {
                     long rangeEnd = totalBytes > 0
                         ? Math.min(downloaded + RANGE_CHUNK_BYTES - 1, totalBytes - 1)
@@ -543,14 +730,24 @@ public class EchoGlassBridge {
 
                     HttpURLConnection dlConn = null;
                     try {
-                        dlConn = (HttpURLConnection) new URL(streamUrl).openConnection();
+                        dlConn = (HttpURLConnection) new URL(activeUrl).openConnection();
                         dlConn.setRequestMethod("GET");
+                        dlConn.setInstanceFollowRedirects(true);
                         dlConn.setConnectTimeout(10000);
                         dlConn.setReadTimeout(15000);
                         dlConn.setRequestProperty("User-Agent", ANDROID_VR_UA);
                         dlConn.setRequestProperty("Range", "bytes=" + downloaded + "-" + rangeEnd);
 
                         int status = dlConn.getResponseCode();
+                        if ((status == 301 || status == 302 || status == 303 || status == 307 || status == 308)
+                            && redirectCount < 4) {
+                            String loc = dlConn.getHeaderField("Location");
+                            if (loc != null && loc.startsWith("https://")) {
+                                activeUrl = loc;
+                                redirectCount++;
+                                continue;
+                            }
+                        }
                         if (status != 200 && status != 206) {
                             throw new Exception("HTTP " + status);
                         }
@@ -596,7 +793,10 @@ public class EchoGlassBridge {
                                 }
                                 if (totalBytes > 0) {
                                     int pct = (int) Math.min(96, Math.max(8, (downloaded * 88L) / totalBytes + 8));
-                                    emitDownloadProgress(videoId, pct, "downloading", downloaded, mimeType, "");
+                                    if (pct != lastReportedPct) {
+                                        lastReportedPct = pct;
+                                        emitDownloadProgress(videoId, pct, "downloading", downloaded, mimeType, "");
+                                    }
                                 }
                             }
                         }
@@ -608,6 +808,7 @@ public class EchoGlassBridge {
                         if (dlConn != null) dlConn.disconnect();
                     }
                 }
+                fos.flush();
             }
 
             if (downloaded < 4096) {
@@ -727,16 +928,50 @@ public class EchoGlassBridge {
                     skipped += s;
                 }
             }
+            final InputStream bounded = new BoundedFileInputStream(fis, contentLen);
             return new WebResourceResponse(
                 mime,
                 null,
                 isPartial ? 206 : 200,
                 isPartial ? "Partial Content" : "OK",
                 headers,
-                fis
+                bounded
             );
         } catch (Exception e) {
             return new WebResourceResponse("text/plain", "utf-8", 500, "Error", null, null);
+        }
+    }
+
+    /** Caps an InputStream to exact byte length so HTTP 206 Range responses match Content-Length. */
+    private static final class BoundedFileInputStream extends InputStream {
+        private final InputStream delegate;
+        private long remaining;
+
+        BoundedFileInputStream(InputStream delegate, long maxBytes) {
+            this.delegate = delegate;
+            this.remaining = Math.max(0, maxBytes);
+        }
+
+        @Override
+        public int read() throws java.io.IOException {
+            if (remaining <= 0) return -1;
+            int b = delegate.read();
+            if (b != -1) remaining--;
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws java.io.IOException {
+            if (remaining <= 0) return -1;
+            int toRead = (int) Math.min(len, remaining);
+            int n = delegate.read(b, off, toRead);
+            if (n > 0) remaining -= n;
+            return n;
+        }
+
+        @Override
+        public void close() throws java.io.IOException {
+            delegate.close();
         }
     }
 }

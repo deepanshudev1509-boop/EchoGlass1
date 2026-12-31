@@ -1,6 +1,8 @@
 import { Check, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import type { Playlist, Song } from '../types';
+import { useBackLayer } from '../utils/backStack';
+import { useBodyScrollLock } from '../utils/scrollLock';
 import { Artwork } from './Artwork';
 
 interface PlaylistPickerSheetProps {
@@ -20,6 +22,9 @@ export function PlaylistPickerSheet({
 }: PlaylistPickerSheetProps) {
   const [newName, setNewName] = useState('');
 
+  useBodyScrollLock(Boolean(song));
+  useBackLayer(Boolean(song), 'playlist-picker', onClose);
+
   if (!song) return null;
 
   const handleCreate = (e: React.FormEvent) => {
@@ -32,7 +37,8 @@ export function PlaylistPickerSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-sm"
+      className="fixed inset-0 z-[110] flex items-end justify-center overscroll-none bg-black/55 backdrop-blur-sm"
+      style={{ touchAction: 'none' }}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -85,7 +91,7 @@ export function PlaylistPickerSheet({
           </button>
         </form>
 
-        <div className="no-scrollbar max-h-[42vh] space-y-2 overflow-y-auto">
+        <div className="eg-scrollable no-scrollbar max-h-[42vh] space-y-2">
           {playlists.length === 0 ? (
             <p className="glass-text-muted py-6 text-center text-sm">
               No playlists yet. Create one above.

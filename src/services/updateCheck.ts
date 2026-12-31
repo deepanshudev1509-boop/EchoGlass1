@@ -5,6 +5,11 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 export interface UpdateManifest {
   latestVersion: string;
   minVersion: string;
+  title: string;
+  changes: string[];
+  downloadUrl: string;
+  forceUpdate: boolean;
+  /** Backwards compatibility fields */
   apkUrl: string;
   notes: string;
 }
@@ -85,9 +90,9 @@ function isValidVersionString(val: unknown): val is string {
 }
 
 /**
- * Checks GitHub version.json for app updates.
- * - Automatic checks run at most once every 24 hours and respect the "Later" 24h dismissal.
- * - Manual checks ignore both 24h limits.
+ * Checks https://echo-glass-website.vercel.app/version.json for app updates.
+ * - Automatic checks run on app start and respect the 24-hour "Later" dismissal.
+ * - Manual checks ignore the 24-hour dismissal limit.
  * - All network/format failures return status: 'silent' without throwing or showing errors.
  */
 export async function checkForAppUpdate(options?: {
@@ -95,14 +100,6 @@ export async function checkForAppUpdate(options?: {
 }): Promise<UpdateCheckResult> {
   const manual = options?.manual ?? false;
   const now = Date.now();
-
-  if (!manual) {
-    const lastCheck = readTimestamp(STORAGE_KEYS.updateLastCheck);
-    if (lastCheck > 0 && now - lastCheck < ONE_DAY_MS) {
-      return { status: 'silent' };
-    }
-    writeTimestamp(STORAGE_KEYS.updateLastCheck, now);
-  }
 
   try {
     const res = await fetch(VERSION_CHECK_URL, { cache: 'no-store' });
@@ -123,25 +120,61 @@ export async function checkForAppUpdate(options?: {
       ? data.minVersion.trim().replace(/^v/i, '')
       : '0.0.0';
 
-    const apkUrl = typeof data.apkUrl === 'string' ? data.apkUrl.trim() : '';
-    const notes =
+    const title =
+      typeof data.title === 'string' && data.title.trim()
+        ? data.title.trim()
+        : 'New Update Available';
+
+    const rawDownloadUrl =
+      typeof data.downloadUrl === 'string' && data.downloadUrl.trim()
+        ? data.downloadUrl.trim()
+        : typeof data.apkUrl === 'string'
+          ? data.apkUrl.trim()
+          : '';
+
+    const parsedChanges = Array.isArray(data.changes)
+      ? data.changes
+          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          .map((item) => item.trim())
+      : [];
+
+    const fallbackNotes =
       typeof data.notes === 'string' && data.notes.trim()
         ? data.notes.trim()
         : 'New improvements and bug fixes.';
 
+    const changes =
+      parsedChanges.length > 0
+        ? parsedChanges
+        : fallbackNotes
+            .split(/\r?\n/)
+            .map((line) => line.replace(/^[-•*]\s*/, '').trim())
+            .filter(Boolean);
+
+    const forceUpdateFlag = Boolean(data.forceUpdate);
+    const isBelowMin = compareVersions(APP_VERSION, minVersion) < 0;
+    const isNewer = compareVersions(latestVersion, APP_VERSION) > 0;
+
     const manifest: UpdateManifest = {
       latestVersion,
       minVersion,
-      apkUrl,
-      notes,
+      title,
+      changes,
+      downloadUrl: rawDownloadUrl,
+      forceUpdate: forceUpdateFlag || isBelowMin,
+      apkUrl: rawDownloadUrl,
+      notes: changes.join('\n') || fallbackNotes,
     };
 
-    // Force update takes priority and cannot be dismissed or snoozed
-    if (compareVersions(APP_VERSION, minVersion) < 0) {
+    if (isNewer && (isBelowMin || forceUpdateFlag)) {
       return { status: 'force', manifest };
     }
 
-    if (compareVersions(latestVersion, APP_VERSION) > 0) {
+    if (isBelowMin) {
+      return { status: 'force', manifest };
+    }
+
+    if (isNewer) {
       if (!manual) {
         const dismissedAt = readTimestamp(STORAGE_KEYS.updateDismissedAt);
         if (dismissedAt > 0 && now - dismissedAt < ONE_DAY_MS) {

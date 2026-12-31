@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BottomNav } from './components/BottomNav';
 import { CustomizeStudio } from './components/CustomizeStudio';
 import { EqualizerView } from './components/EqualizerView';
+import { AmoledPureFullPlayer } from './components/AmoledPureFullPlayer';
 import { FullPlayer } from './components/FullPlayer';
 import { GlassLogo } from './components/GlassLogo';
 import { HomeScreen } from './components/HomeScreen';
@@ -78,8 +79,15 @@ import type {
   TabId,
   ThemePresetId,
 } from './types';
+import {
+  initBackStack,
+  registerExitPromptHandler,
+  registerTabBackHandler,
+  useBackLayer,
+} from './utils/backStack';
 import { extractSongAccentColor } from './utils/colorExtractor';
 import { triggerVibration } from './utils/haptics';
+import { isBodyScrollLocked, useBodyScrollLock } from './utils/scrollLock';
 
 function hexToRgb(hex: string): string {
   const cleaned = hex.replace('#', '');
@@ -184,6 +192,67 @@ export default function App() {
   const playbackNoticeTimerRef = useRef<number | null>(null);
   const [downloadErrorVisible, setDownloadErrorVisible] = useState(false);
   const downloadErrorTimerRef = useRef<number | null>(null);
+  const [exitToastVisible, setExitToastVisible] = useState(false);
+  const exitToastTimerRef = useRef<number | null>(null);
+  const tabHistoryRef = useRef<TabId[]>([]);
+  const activeTabRef = useRef<TabId>(activeTab);
+  activeTabRef.current = activeTab;
+
+  // Initialize navigation back stack + double-back exit toast + tab history back handler
+  useEffect(() => {
+    initBackStack();
+    registerExitPromptHandler(() => {
+      setExitToastVisible(true);
+      if (exitToastTimerRef.current !== null) {
+        window.clearTimeout(exitToastTimerRef.current);
+      }
+      exitToastTimerRef.current = window.setTimeout(() => {
+        setExitToastVisible(false);
+        exitToastTimerRef.current = null;
+      }, 2000);
+    });
+    registerTabBackHandler(() => {
+      const prevTab = tabHistoryRef.current.pop();
+      if (prevTab) {
+        setActiveTab(prevTab);
+        return true;
+      }
+      if (activeTabRef.current !== 'home') {
+        setActiveTab('home');
+        return true;
+      }
+      return false;
+    });
+    return () => {
+      registerExitPromptHandler(null);
+      registerTabBackHandler(null);
+      if (exitToastTimerRef.current !== null) {
+        window.clearTimeout(exitToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Lock background scroll for full-screen modals rendered at App root
+  useBodyScrollLock(Boolean(updatePrompt || showNotifPrompt));
+
+  // Ordered back-button layers (LIFO: topmost closes first)
+  useBackLayer(Boolean(activeMood), 'mood-playlist', () => setActiveMood(null));
+  useBackLayer(showSupport, 'support', () => setShowSupport(false));
+  useBackLayer(showEqualizer, 'equalizer', () => setShowEqualizer(false));
+  useBackLayer(showCustomize, 'customize', () => setShowCustomize(false));
+  useBackLayer(fullPlayerOpen && Boolean(currentSong), 'full-player', () => setFullPlayerOpen(false));
+  useBackLayer(Boolean(updatePrompt && !updatePrompt.force), 'update-modal', () => {
+    dismissUpdateFor24Hours();
+    setUpdatePrompt(null);
+  });
+  useBackLayer(showNotifPrompt, 'notif-sheet', () => {
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.notifPermissionAsked, '1');
+    } catch {
+      // Ignore
+    }
+    setShowNotifPrompt(false);
+  });
 
   // Dynamic color extracted from playing song thumbnail
   const [dynamicAccent, setDynamicAccent] = useState<string | null>(null);
@@ -345,6 +414,29 @@ export default function App() {
   }, [settings.dynamicColor, currentSong?.id]);
 
   const activeSeasonal = getSeasonalTheme(settings.seasonalTheme);
+  const isHudTheme = settings.themePreset === 'cyberpunk-hud';
+  const isAmoledTheme = settings.themePreset === 'amoled-pure';
+  const [isMiniDocked, setIsMiniDocked] = useState(false);
+
+  useEffect(() => {
+    if (!isAmoledTheme) {
+      setIsMiniDocked(false);
+      return;
+    }
+    let lastY = window.scrollY;
+    const onScroll = () => {
+      if (isBodyScrollLocked()) return;
+      const y = window.scrollY;
+      if (y > 90 && y > lastY + 8) {
+        setIsMiniDocked(true);
+      } else if (y < lastY - 8 || y < 60) {
+        setIsMiniDocked(false);
+      }
+      lastY = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [isAmoledTheme]);
   const effectiveAccentColor =
     settings.dynamicColor && dynamicAccent
       ? dynamicAccent
@@ -421,7 +513,14 @@ export default function App() {
     else if (settings.iconStyle === 'minimal-thin') root.classList.add('icons-minimal-thin');
     else if (settings.iconStyle === 'neon-glow') root.classList.add('icons-neon-glow');
 
-    root.classList.remove('theme-synthwave', 'theme-matrix', 'theme-sakura', 'theme-gameboy');
+    root.classList.remove(
+      'theme-synthwave',
+      'theme-matrix',
+      'theme-sakura',
+      'theme-gameboy',
+      'theme-cyberpunk-hud',
+      'theme-amoled-pure'
+    );
     if (theme.rootClass) {
       root.classList.add(theme.rootClass);
     }
@@ -1098,6 +1197,11 @@ export default function App() {
   }, []);
 
   const handleOpenSearchCategory = useCallback((query: string) => {
+    const prev = activeTabRef.current;
+    if (prev !== 'search') {
+      tabHistoryRef.current.push(prev);
+      if (tabHistoryRef.current.length > 20) tabHistoryRef.current.shift();
+    }
     setActiveMood(null);
     setShowEqualizer(false);
     setShowCustomize(false);
@@ -1113,12 +1217,19 @@ export default function App() {
         manifest: result.manifest,
         force: result.status === 'force',
       });
+    } else if (result.status === 'latest') {
+      showPlaybackNotice('You are on the latest version');
     }
     return result.status;
-  }, []);
+  }, [showPlaybackNotice]);
 
   const handleTabChange = useCallback((tab: TabId) => {
     triggerVibration(vibrationLevelRef.current);
+    const prev = activeTabRef.current;
+    if (tab !== prev) {
+      tabHistoryRef.current.push(prev);
+      if (tabHistoryRef.current.length > 20) tabHistoryRef.current.shift();
+    }
     setActiveMood(null);
     setShowEqualizer(false);
     setShowCustomize(false);
@@ -1149,7 +1260,19 @@ export default function App() {
       />
 
       {/* Full-bleed desktop ambience */}
-      {settings.themeMode === 'dark' ? (
+      {isAmoledTheme ? (
+        <div
+          className="pointer-events-none fixed inset-0"
+          style={{ backgroundColor: '#000000' }}
+          aria-hidden="true"
+        />
+      ) : isHudTheme ? (
+        <div
+          className="hud-grid-bg pointer-events-none fixed inset-0"
+          style={{ backgroundColor: '#050A12' }}
+          aria-hidden="true"
+        />
+      ) : settings.themeMode === 'dark' ? (
         <div className="pointer-events-none fixed inset-0 overflow-hidden">
           <img
             src={settings.backgroundImage || DEFAULT_WALLPAPER}
@@ -1256,6 +1379,8 @@ export default function App() {
                   onOpenMood={(mood) => setActiveMood(mood)}
                   onOpenCustomize={() => setShowCustomize(true)}
                   onOpenSupport={() => setShowSupport(true)}
+                  isHudTheme={isHudTheme}
+                  isAmoledTheme={isAmoledTheme}
                 />
               )}
 
@@ -1272,12 +1397,15 @@ export default function App() {
                   onOpenPlaylistPicker={(song) => setPickerSong(song)}
                   getDownloadState={getDownloadState}
                   onDownloadSong={handleDownloadSong}
+                  isHudTheme={isHudTheme}
+                  isAmoledTheme={isAmoledTheme}
                 />
               )}
 
               {activeTab === 'library' && (
                 <LibraryScreen
                   likedSongs={likedSongs}
+                  downloadedSongs={downloadedSongs}
                   playlists={playlists}
                   localSongs={localSongs}
                   allKnownSongs={allKnownSongs}
@@ -1293,6 +1421,8 @@ export default function App() {
                   onDeleteLocalSong={handleDeleteLocalSong}
                   getDownloadState={getDownloadState}
                   onDownloadSong={handleDownloadSong}
+                  isHudTheme={isHudTheme}
+                  isAmoledTheme={isAmoledTheme}
                 />
               )}
 
@@ -1322,6 +1452,7 @@ export default function App() {
                   onYouTubeKeyRemoved={() =>
                     loadHomeForSource(settings.musicSource, { forceRefresh: true })
                   }
+                  isHudTheme={isHudTheme}
                 />
               )}
             </div>
@@ -1341,19 +1472,83 @@ export default function App() {
           onOpen={() => setFullPlayerOpen(true)}
           onTogglePlay={handleTogglePlayWithHaptic}
           onNext={handleNextTrackManual}
+          onPrev={handlePrevTrack}
+          isHudTheme={isHudTheme}
+          isAmoledTheme={isAmoledTheme}
+          isDocked={isAmoledTheme && isMiniDocked}
         />
       )}
 
-      {/* Customizable bottom navigation bar */}
-      <BottomNav
-        activeTab={activeTab}
-        navStyle={settings.navStyle}
-        navScale={settings.navScale}
-        onChange={handleTabChange}
-      />
+      {/* Customizable bottom navigation bar (hidden while full player is open) */}
+      {!fullPlayerOpen && (
+        <BottomNav
+          activeTab={activeTab}
+          navStyle={settings.navStyle}
+          navScale={settings.navScale}
+          onChange={handleTabChange}
+          isHudTheme={isHudTheme}
+          isAmoledTheme={isAmoledTheme}
+          isDockedMini={Boolean(isAmoledTheme && currentSong && isMiniDocked)}
+          onOpenPodcast={() => {
+            triggerVibration(vibrationLevelRef.current);
+            const prev = activeTabRef.current;
+            if (prev !== 'search') {
+              tabHistoryRef.current.push(prev);
+              if (tabHistoryRef.current.length > 20) tabHistoryRef.current.shift();
+            }
+            setActiveMood(null);
+            setShowEqualizer(false);
+            setShowCustomize(false);
+            setShowSupport(false);
+            setSearchSeed('Podcast');
+            setActiveTab('search');
+          }}
+        />
+      )}
 
-      {/* Full-screen Liquid Glass player overlay */}
-      {currentSong && fullPlayerOpen && (
+      {/* Full-screen player overlay */}
+      {currentSong && fullPlayerOpen && isAmoledTheme && (
+        <AmoledPureFullPlayer
+          song={currentSong}
+          queue={queue}
+          isPlaying={activePlayer.isPlaying}
+          currentTime={activePlayer.currentTime}
+          duration={activePlayer.duration}
+          shuffle={shuffle}
+          repeat={repeat}
+          isLiked={likedSongIds.includes(currentSong.id)}
+          sleepTimer={sleepTimer}
+          sleepRemainingSec={sleepRemainingSec}
+          downloadState={getDownloadState(currentSong.id)}
+          isOfflineSong={isLocalActive}
+          onClose={() => setFullPlayerOpen(false)}
+          onTogglePlay={handleTogglePlayWithHaptic}
+          onPrev={handlePrevTrack}
+          onNext={handleNextTrackManual}
+          onSeek={activePlayer.seekTo}
+          onToggleShuffle={() => setShuffle((prev) => !prev)}
+          onCycleRepeat={handleCycleRepeat}
+          onToggleLike={() => handleToggleLike(currentSong)}
+          onOpenPlaylistPicker={() => setPickerSong(currentSong)}
+          onSelectFromQueue={(song) => {
+            triggerVibration(vibrationLevelRef.current);
+            setSongChangeDirection('next');
+            activateSongEngine(song);
+            recordRecentPlay(song);
+            setCurrentSong(song);
+          }}
+          onReorderQueue={(nextQueue) => setQueue(nextQueue)}
+          onClearQueue={() => setQueue(currentSong ? [currentSong] : [])}
+          onSelectSleepTimer={handleSelectSleepTimer}
+          onOpenEqualizer={() => setShowEqualizer(true)}
+          onViewArtist={(artist) => handleOpenSearchCategory(artist)}
+          onStartRadio={(song) => handleOpenSearchCategory(`${song.artist} mix`)}
+          onDownloadSong={handleDownloadSong}
+          onRemoveDownload={handleDeleteDownload}
+        />
+      )}
+
+      {currentSong && fullPlayerOpen && !isAmoledTheme && (
         <FullPlayer
           song={currentSong}
           queue={queue}
@@ -1432,7 +1627,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className={`pointer-events-none fixed inset-x-0 z-40 mx-auto flex w-full max-w-[430px] justify-center px-4 ${
+          className={`pointer-events-none fixed inset-x-0 z-[120] mx-auto flex w-full max-w-[430px] justify-center px-4 ${
             fullPlayerOpen
               ? 'bottom-[max(24px,env(safe-area-inset-bottom))]'
               : currentSong
@@ -1450,11 +1645,28 @@ export default function App() {
         </div>
       )}
 
+      {/* Subtle double-back exit confirmation toast on Home */}
+      {exitToastVisible && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed inset-x-0 bottom-[calc(max(14px,env(safe-area-inset-bottom))+82px)] z-[130] mx-auto flex w-full max-w-[430px] justify-center px-4"
+        >
+          <div className="rounded-full border border-white/15 bg-black/75 px-4 py-2 text-xs font-medium text-white shadow-xl backdrop-blur-xl">
+            Press back again to exit
+          </div>
+        </div>
+      )}
+
       {/* Optional or force app update popup */}
       {updatePrompt && (
         <UpdateModal
           manifest={updatePrompt.manifest}
           force={updatePrompt.force}
+          iconUrl={activeAppIconUrl}
+          logoStyle={settings.logoStyle}
+          logoAnimation={settings.logoAnimation}
+          glowColor={settings.logoGlowColor || effectiveAccentColor}
           onLater={() => {
             if (updatePrompt.force) return;
             dismissUpdateFor24Hours();

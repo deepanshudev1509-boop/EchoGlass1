@@ -27,6 +27,7 @@ import { ACCENT_PRESETS, APP_VERSION, EQ_PRESETS, STORAGE_KEYS, YOUTUBE_API_KEY 
 import { openNativeBatterySettings } from '../services/nativeMedia';
 import { testYouTubeApiKey } from '../services/youtube';
 import type { AppSettings, MusicSource, PlayerStyle } from '../types';
+import { CyberpunkHudSettings } from './CyberpunkHudSettings';
 
 interface SettingsScreenProps {
   settings: AppSettings;
@@ -44,6 +45,7 @@ interface SettingsScreenProps {
   onYouTubeKeySaved: (key: string) => Promise<void>;
   onYouTubeKeyRemoved: () => Promise<void>;
   downloadsStorageText?: string;
+  isHudTheme?: boolean;
 }
 
 const PLAYER_STYLE_OPTIONS: Array<{
@@ -113,6 +115,7 @@ export function SettingsScreen({
   onYouTubeKeySaved,
   onYouTubeKeyRemoved,
   downloadsStorageText = '0 songs, 0 MB',
+  isHudTheme = false,
 }: SettingsScreenProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -232,6 +235,27 @@ export function SettingsScreen({
   const opacityPercent = Math.round(settings.glassOpacity * 100);
   const eqLabel =
     EQ_PRESETS.find((p) => p.key === settings.equalizer.preset)?.label ?? 'Flat';
+
+  if (isHudTheme) {
+    return (
+      <CyberpunkHudSettings
+        settings={settings}
+        recentCount={recentCount}
+        isReloadingHome={isReloadingHome}
+        downloadsStorageText={downloadsStorageText}
+        onUpdate={onUpdate}
+        onReset={onReset}
+        onOpenEqualizer={onOpenEqualizer}
+        onClearHistory={onClearHistory}
+        onOpenCustomize={onOpenCustomize}
+        onOpenSupport={onOpenSupport}
+        onCheckForUpdates={onCheckForUpdates}
+        onMusicSourceChange={onMusicSourceChange}
+        onYouTubeKeySaved={onYouTubeKeySaved}
+        onYouTubeKeyRemoved={onYouTubeKeyRemoved}
+      />
+    );
+  }
 
   return (
     <div className="animate-fade-in space-y-5 pb-4">
@@ -1030,7 +1054,7 @@ export function SettingsScreen({
               setUpdateMessage(null);
               const result = await onCheckForUpdates();
               if (result === 'latest') {
-                setUpdateMessage('You are on the latest version.');
+                setUpdateMessage('You are on the latest version');
               }
               setCheckingUpdate(false);
             }}
@@ -1051,6 +1075,80 @@ export function SettingsScreen({
         <RotateCcw className="h-4 w-4" />
         <span>Reset to default</span>
       </button>
+
+      {/* About EchoGlass */}
+      <section className="liquid-glass space-y-3 rounded-[28px] p-4" aria-label="About EchoGlass">
+        <div className="space-y-1.5">
+          <h2 className="font-display glass-text-primary text-[15px] font-semibold">
+            About EchoGlass
+          </h2>
+          <p className="glass-text-secondary text-xs leading-relaxed">
+            EchoGlass is a music player made for a beautiful listening experience.
+          </p>
+        </div>
+
+        <div className="space-y-1">
+          <h3 className="glass-text-primary text-xs font-semibold">Where do songs come from?</h3>
+          <p className="glass-text-secondary text-xs leading-relaxed">
+            Songs are streamed from public sources on the internet.
+            <br />
+            EchoGlass does not own, upload, or store any song on its own server.
+            <br />
+            All songs, album art, and lyrics belong to their original artists and companies.
+          </p>
+        </div>
+
+        <div className="space-y-1">
+          <h3 className="glass-text-primary text-xs font-semibold">Downloads</h3>
+          <p className="glass-text-secondary text-xs leading-relaxed">
+            Downloaded songs are saved only on your phone, for your personal use.
+            <br />
+            Please do not share or sell downloaded songs.
+          </p>
+        </div>
+
+        <div className="space-y-1">
+          <h3 className="glass-text-primary text-xs font-semibold">Copyright</h3>
+          <p className="glass-text-secondary text-xs leading-relaxed">
+            If you are an artist or company and want your content removed,
+            <br />
+            contact us and we will remove it quickly.
+            <br />
+            Email:{' '}
+            <a
+              href="mailto:deepanshudev1509@gmail.com"
+              className="underline decoration-white/30 underline-offset-2"
+              style={{ color: 'var(--accent-color)' }}
+            >
+              deepanshudev1509@gmail.com
+            </a>
+          </p>
+        </div>
+
+        <div className="border-t border-white/10 pt-2.5 text-xs leading-relaxed">
+          <p className="glass-text-primary font-medium">Made with love by Deepanshu</p>
+          <p className="glass-text-muted tabular-nums">Version: {APP_VERSION}</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          <a
+            href="https://echo-glass-website.vercel.app/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="liquid-glass-button glass-text-primary rounded-full px-3.5 py-1.5 text-[11px] font-semibold"
+          >
+            Privacy Policy
+          </a>
+          <a
+            href="https://echo-glass-website.vercel.app/terms"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="liquid-glass-button glass-text-primary rounded-full px-3.5 py-1.5 text-[11px] font-semibold"
+          >
+            Terms of Use
+          </a>
+        </div>
+      </section>
 
       {/* App version footer */}
       <p className="glass-text-muted pt-1 pb-2 text-center text-xs font-medium tabular-nums">

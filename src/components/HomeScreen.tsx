@@ -23,6 +23,8 @@ import { Artwork } from './Artwork';
 import { getListeningLevel } from './CustomizeStudio';
 import { DownloadButton, type DownloadState } from './DownloadButton';
 import { GlassLogo } from './GlassLogo';
+import { CyberpunkHudHome } from './CyberpunkHudHome';
+import { AmoledPureHome } from './AmoledPureHome';
 
 interface HomeScreenProps {
   sections?: CatalogSection[];
@@ -65,6 +67,8 @@ interface HomeScreenProps {
   onOpenMood: (mood: MoodPlaylist) => void;
   onOpenCustomize: () => void;
   onOpenSupport: () => void;
+  isHudTheme?: boolean;
+  isAmoledTheme?: boolean;
 }
 
 const SECTION_QUICK_QUERY: Record<SectionKey, string> = {
@@ -117,6 +121,8 @@ export function HomeScreen({
   onOpenMood,
   onOpenCustomize,
   onOpenSupport,
+  isHudTheme = false,
+  isAmoledTheme = false,
 }: HomeScreenProps) {
   const [confirmDeleteSong, setConfirmDeleteSong] = useState<Song | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
@@ -454,6 +460,46 @@ export function HomeScreen({
   const orderedSections = (homeSections.length > 0 ? homeSections : DEFAULT_HOME_SECTIONS).filter(
     (s) => s.visible
   );
+
+  if (isAmoledTheme) {
+    return (
+      <AmoledPureHome
+        sections={sections}
+        downloadedSongs={downloadedSongs}
+        downloadsStorageText={downloadsStorageText}
+        currentSong={currentSong}
+        isPlaying={isPlaying}
+        appDisplayName={appDisplayName}
+        activeAppIconUrl={activeAppIconUrl}
+        getDownloadState={resolveDlState}
+        onDownloadSong={onDownloadSong ?? (() => undefined)}
+        onPlaySong={onPlaySong}
+        onOpenCustomize={onOpenCustomize}
+        onOpenSupport={onOpenSupport}
+        onOpenSearchCategory={onOpenSearchCategory}
+      />
+    );
+  }
+
+  if (isHudTheme) {
+    return (
+      <CyberpunkHudHome
+        sections={sections}
+        downloadedSongs={downloadedSongs}
+        downloadsStorageText={downloadsStorageText}
+        currentSong={currentSong}
+        isPlaying={isPlaying}
+        appDisplayName={appDisplayName}
+        activeAppIconUrl={activeAppIconUrl}
+        getDownloadState={resolveDlState}
+        onDownloadSong={onDownloadSong ?? (() => undefined)}
+        onPlaySong={onPlaySong}
+        onOpenCustomize={onOpenCustomize}
+        onOpenSupport={onOpenSupport}
+        onOpenSearchCategory={onOpenSearchCategory}
+      />
+    );
+  }
 
   return (
     <div className={`${transitionClass} space-y-7 pb-4`}>

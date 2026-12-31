@@ -138,7 +138,10 @@ export async function downloadSongForOffline(
   // (bypasses Vercel 4.5 MB cap, datacenter bot blocks, and undeployed routes).
   if (hasNativeOfflineDownloader()) {
     try {
-      const nativeResult = await downloadSongViaNative(song.id, quality, onProgress);
+      const nativeResult = await downloadSongViaNative(song.id, quality, onProgress, {
+        title: song.title,
+        artist: song.artist,
+      });
       onProgress(97);
       const coverDataUrl = await fetchCoverAsDataUrl(song.thumbnail);
       const meta: DownloadedSongMeta = {
@@ -160,84 +163,224 @@ export async function downloadSongForOffline(
       onProgress(100);
       return meta;
     } catch {
-      // Fall through to server /api/download as secondary attempt
+      // Fall through to server /api/download or direct AAC fallback
       onProgress(5);
     }
   }
 
-  // 2. Web preview or server fallback via /api/download
-  const url = getApiUrl(
-    `/api/download?videoId=${encodeURIComponent(song.id)}&quality=${encodeURIComponent(quality)}`
-  );
+  // Helper: fetch audio stream with progress tracking
+  const fetchAudioBlobWithProgress = async (
+    targetUrl: string,
+    timeoutMs: number
+  ): Promise<{ blob: Blob; mimeType: string }> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(targetUrl, { signal: controller.signal });
+      const rawContentType = (res.headers.get('content-type') || '').toLowerCase();
 
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 50000);
+      if (!res.ok) {
+        let msg = 'Download failed';
+        if (rawContentType.includes('json')) {
+          try {
+            const errJson = (await res.json()) as { error?: string; code?: string };
+            if (errJson.code === 'BOT_BLOCKED') {
+              msg = 'Server blocked by YouTube';
+            } else if (errJson.error) {
+              msg = errJson.error;
+            }
+          } catch {
+            // keep default
+          }
+        }
+        throw new Error(msg);
+      }
 
-  let audioBlob: Blob;
+      if (rawContentType.includes('text/html')) {
+        throw new Error('Download API unavailable');
+      }
+      if (
+        rawContentType &&
+        !rawContentType.startsWith('audio/') &&
+        !rawContentType.includes('octet-stream')
+      ) {
+        throw new Error('Invalid audio response');
+      }
+
+      const ct = (rawContentType || 'audio/mp4').split(';')[0];
+      const contentLength = Number(res.headers.get('content-length') || '0');
+
+      let blob: Blob;
+      if (res.body && typeof res.body.getReader === 'function') {
+        const reader = res.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let received = 0;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            chunks.push(value);
+            received += value.byteLength;
+            if (contentLength > 0) {
+              onProgress(Math.min(95, Math.max(5, Math.round((received / contentLength) * 92) + 3)));
+            } else {
+              onProgress(
+                Math.min(92, Math.max(8, Math.round((received / (3.5 * 1024 * 1024)) * 85) + 5))
+              );
+            }
+          }
+        }
+        blob = new Blob(chunks as BlobPart[], { type: ct });
+      } else {
+        onProgress(45);
+        blob = await res.blob();
+      }
+      if (blob.size < 4096) {
+        throw new Error('Audio stream incomplete');
+      }
+      return { blob, mimeType: ct };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
+  // Helper: clean title/artist & resolve a CORS-friendly public AAC stream
+  const resolveDirectSaavnUrl = async (): Promise<string | null> => {
+    const clean = (raw: string) =>
+      raw
+        .replace(/\(.*?(official|video|audio|lyrics|lyric|mv|hd|4k|full song|feat\.?|ft\.?).*?\)/gi, ' ')
+        .replace(/\[.*?\]/g, ' ')
+        .replace(/\|.*/g, ' ')
+        .replace(/\b(official|video|audio|lyrics|lyric|full song|music video|hd|4k|mp3)\b/gi, ' ')
+        .replace(/&amp;/gi, '&')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const words = (raw: string) =>
+      clean(raw)
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 2);
+
+    const cleanTitle = clean(song.title || '');
+    const cleanArtist = clean(song.artist || '').split(/[,&]/)[0]?.trim() || '';
+    if (!cleanTitle) return null;
+
+    const queries = [`${cleanTitle} ${cleanArtist}`.trim(), cleanTitle].filter(
+      (q, i, arr) => q.length >= 2 && arr.indexOf(q) === i
+    );
+    const titleWords = words(cleanTitle);
+    const artistWords = words(cleanArtist);
+
+    for (const q of queries) {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 7000);
+      try {
+        const res = await fetch(
+          `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(q)}&limit=6`,
+          { signal: controller.signal }
+        );
+        if (!res.ok) continue;
+        const data = (await res.json()) as {
+          data?: {
+            results?: Array<{
+              name?: string;
+              artists?: { primary?: Array<{ name?: string }> };
+              downloadUrl?: Array<{ quality?: string; url?: string }>;
+            }>;
+          };
+        };
+        const results = data?.data?.results || [];
+        let bestScore = -1;
+        let bestUrl = '';
+
+        for (const item of results) {
+          const candTitle = String(item.name || '').replace(/&amp;/gi, '&').toLowerCase();
+          const candArtists = (item.artists?.primary || [])
+            .map((a) => String(a.name || ''))
+            .join(' ')
+            .toLowerCase();
+          const urls = item.downloadUrl || [];
+          if (urls.length === 0) continue;
+
+          let titleHits = 0;
+          for (const w of titleWords) {
+            if (candTitle.includes(w)) titleHits++;
+          }
+          if (titleWords.length > 0 && titleHits === 0) continue;
+          let artistHits = 0;
+          for (const w of artistWords) {
+            if (candArtists.includes(w)) artistHits++;
+          }
+          const score =
+            (titleHits / Math.max(titleWords.length, 1)) * 10 +
+            (artistWords.length > 0 ? (artistHits / artistWords.length) * 6 : 0) +
+            (candTitle === cleanTitle.toLowerCase() ? 3 : 0);
+
+          if (score > bestScore && score >= 5) {
+            const preferred =
+              quality === 'high'
+                ? ['320kbps', '160kbps', '96kbps']
+                : ['160kbps', '96kbps', '320kbps'];
+            let picked = '';
+            for (const p of preferred) {
+              const found = urls.find((u) => u.quality === p && u.url?.startsWith('https://'));
+              if (found?.url) {
+                picked = found.url;
+                break;
+              }
+            }
+            if (!picked) {
+              const last = urls[urls.length - 1];
+              if (last?.url?.startsWith('https://')) picked = last.url;
+            }
+            if (picked) {
+              bestScore = score;
+              bestUrl = picked;
+            }
+          }
+        }
+        if (bestUrl) return bestUrl;
+      } catch {
+        // try next query
+      } finally {
+        window.clearTimeout(timer);
+      }
+    }
+    return null;
+  };
+
+  let audioBlob: Blob | null = null;
   let mimeType = 'audio/mp4';
+  let lastError: Error | null = null;
 
+  // 2. Try server /api/download first (includes title & artist for server-side fallback)
   try {
-    const res = await fetch(url, { signal: controller.signal });
-    const rawContentType = (res.headers.get('content-type') || '').toLowerCase();
-
-    if (!res.ok) {
-      let msg = 'Download failed';
-      if (rawContentType.includes('json')) {
-        try {
-          const errJson = (await res.json()) as { error?: string; code?: string };
-          if (errJson.code === 'BOT_BLOCKED') {
-            msg = 'Server blocked by YouTube';
-          } else if (errJson.error) {
-            msg = errJson.error;
-          }
-        } catch {
-          // keep default
-        }
-      }
-      throw new Error(msg);
-    }
-
-    // Detect undeployed Vercel API route that returned SPA index.html
-    if (rawContentType.includes('text/html')) {
-      throw new Error('Download API not deployed on Vercel');
-    }
-
-    if (rawContentType && !rawContentType.startsWith('audio/') && !rawContentType.includes('octet-stream')) {
-      throw new Error('Invalid audio response');
-    }
-
-    mimeType = (rawContentType || 'audio/mp4').split(';')[0];
-    const contentLength = Number(res.headers.get('content-length') || '0');
-
-    if (res.body && typeof res.body.getReader === 'function') {
-      const reader = res.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let received = 0;
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          chunks.push(value);
-          received += value.byteLength;
-          if (contentLength > 0) {
-            onProgress(Math.min(95, Math.max(5, Math.round((received / contentLength) * 92) + 3)));
-          } else {
-            onProgress(Math.min(92, Math.max(8, Math.round((received / (3.5 * 1024 * 1024)) * 85) + 5)));
-          }
-        }
-      }
-      audioBlob = new Blob(chunks as BlobPart[], { type: mimeType });
-    } else {
-      onProgress(45);
-      audioBlob = await res.blob();
-    }
-  } finally {
-    window.clearTimeout(timer);
+    const serverUrl = getApiUrl(
+      `/api/download?videoId=${encodeURIComponent(song.id)}&quality=${encodeURIComponent(quality)}&title=${encodeURIComponent(song.title)}&artist=${encodeURIComponent(song.artist)}`
+    );
+    const serverResult = await fetchAudioBlobWithProgress(serverUrl, 25000);
+    audioBlob = serverResult.blob;
+    mimeType = serverResult.mimeType;
+  } catch (err) {
+    lastError = err instanceof Error ? err : new Error('Download failed');
   }
 
-  if (audioBlob.size < 4096) {
-    throw new Error('Audio stream incomplete');
+  // 3. Direct CORS-enabled AAC fallback (works instantly in browser & Android even when Vercel is bot-blocked)
+  if (!audioBlob) {
+    onProgress(10);
+    const directUrl = await resolveDirectSaavnUrl();
+    if (directUrl) {
+      const fallbackResult = await fetchAudioBlobWithProgress(directUrl, 45000);
+      audioBlob = fallbackResult.blob;
+      mimeType = fallbackResult.mimeType;
+    } else if (lastError) {
+      throw lastError;
+    } else {
+      throw new Error('Download failed');
+    }
   }
 
   onProgress(96);

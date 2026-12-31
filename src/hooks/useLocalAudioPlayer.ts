@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getDownloadedSongSource } from '../services/downloads';
+import { getDownloadedSongBlob, getDownloadedSongSource } from '../services/downloads';
 import { getLocalSongBlob } from '../services/localSongs';
 import type { Song } from '../types';
 
@@ -90,6 +90,7 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
     }
 
     let cancelled = false;
+    let triedBlobFallback = false;
     setCurrentTime(0);
     setDuration(currentSong.duration || 0);
 
@@ -101,6 +102,32 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
       return getLocalSongBlob(currentSong.id);
     };
 
+    const startPlayback = (targetUrl: string) => {
+      const el = audioRef.current;
+      if (!el || cancelled) return;
+      loadedSongIdRef.current = currentSong.id;
+      el.src = targetUrl;
+      el.currentTime = 0;
+      el.volume = volumeRef.current / 100;
+      el.muted = isMutedRef.current;
+      el.play().catch(() => {
+        setIsPlaying(false);
+      });
+    };
+
+    const onNativeUrlError = async () => {
+      if (cancelled || triedBlobFallback) return;
+      triedBlobFallback = true;
+      const blobPayload = await getDownloadedSongBlob(currentSong.id);
+      if (cancelled || !blobPayload) return;
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+      }
+      const fallbackUrl = URL.createObjectURL(blobPayload.blob);
+      objectUrlRef.current = fallbackUrl;
+      startPlayback(fallbackUrl);
+    };
+
     resolveOfflineSource().then((payload) => {
       if (cancelled || !payload || !audioRef.current) return;
 
@@ -109,27 +136,21 @@ export function useLocalAudioPlayer({ currentSong, onEnded }: UseLocalAudioPlaye
         objectUrlRef.current = null;
       }
 
-      let targetUrl = payload.url;
-      if (!targetUrl && payload.blob) {
-        targetUrl = URL.createObjectURL(payload.blob);
-        objectUrlRef.current = targetUrl;
+      if (payload.url) {
+        audioRef.current.addEventListener('error', onNativeUrlError, { once: true });
+        startPlayback(payload.url);
+        return;
       }
-      if (!targetUrl) return;
-
-      loadedSongIdRef.current = currentSong.id;
-
-      const el = audioRef.current;
-      el.src = targetUrl;
-      el.currentTime = 0;
-      el.volume = volumeRef.current / 100;
-      el.muted = isMutedRef.current;
-      el.play().catch(() => {
-        setIsPlaying(false);
-      });
+      if (payload.blob) {
+        const blobUrl = URL.createObjectURL(payload.blob);
+        objectUrlRef.current = blobUrl;
+        startPlayback(blobUrl);
+      }
     });
 
     return () => {
       cancelled = true;
+      audio.removeEventListener('error', onNativeUrlError);
     };
   }, [currentSong?.id, currentSong?.isLocal, currentSong?.isDownloaded]);
 

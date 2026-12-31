@@ -26,8 +26,10 @@ interface EchoGlassNativeInterface {
   setAppIcon?: (iconId: string) => void;
   setCustomPhotoIcon?: (base64Png: string) => void;
   downloadSongNative?: (videoId: string, quality: string) => void;
+  downloadSongNativeWithMeta?: (videoId: string, quality: string, title: string, artist: string) => void;
   hasOfflineSong?: (videoId: string) => boolean;
   deleteOfflineSong?: (videoId: string) => boolean;
+  exitApp?: () => void;
 }
 
 export type NativeDownloadListener = (event: {
@@ -85,6 +87,14 @@ export function syncNativeMediaState(params: {
 export function stopNativeMediaService(): void {
   try {
     window.EchoGlassNative?.stopService?.();
+  } catch {
+    // Ignore
+  }
+}
+
+export function exitNativeApp(): void {
+  try {
+    window.EchoGlassNative?.exitApp?.();
   } catch {
     // Ignore
   }
@@ -218,11 +228,12 @@ export function getNativeOfflineAudioUrl(videoId: string): string {
 export function downloadSongViaNative(
   videoId: string,
   quality: 'normal' | 'high',
-  onProgress: (percent: number) => void
+  onProgress: (percent: number) => void,
+  meta?: { title?: string; artist?: string }
 ): Promise<{ sizeBytes: number; mimeType: string }> {
   return new Promise((resolve, reject) => {
     const bridge = window.EchoGlassNative;
-    if (!bridge?.downloadSongNative) {
+    if (!bridge?.downloadSongNative && !bridge?.downloadSongNativeWithMeta) {
       reject(new Error('Native downloader unavailable'));
       return;
     }
@@ -248,7 +259,11 @@ export function downloadSongViaNative(
     });
 
     try {
-      bridge.downloadSongNative(videoId, quality);
+      if (bridge.downloadSongNativeWithMeta) {
+        bridge.downloadSongNativeWithMeta(videoId, quality, meta?.title || '', meta?.artist || '');
+      } else {
+        bridge.downloadSongNative?.(videoId, quality);
+      }
     } catch (err) {
       window.clearTimeout(timer);
       nativeDownloadListeners.delete(videoId);

@@ -6,6 +6,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
 
@@ -23,6 +24,41 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         configureWebView();
+        registerBackNavigationHandler();
+    }
+
+    private void registerBackNavigationHandler() {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (bridge == null || bridge.getWebView() == null) {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                    setEnabled(true);
+                    return;
+                }
+                WebView webView = bridge.getWebView();
+                try {
+                    webView.evaluateJavascript(
+                        "(function(){return window.__echoGlassBackPressed ? window.__echoGlassBackPressed() : false;})()",
+                        result -> {
+                            if ("true".equals(result)) {
+                                return;
+                            }
+                            if (MediaPlaybackService.isCurrentlyPlaying()) {
+                                moveTaskToBack(true);
+                            } else {
+                                finish();
+                            }
+                        }
+                    );
+                } catch (Exception ignored) {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                    setEnabled(true);
+                }
+            }
+        });
     }
 
     @SuppressLint("SetJavaScriptEnabled")

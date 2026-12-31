@@ -89,7 +89,9 @@ export type ThemePresetId =
   | 'sakura'
   | 'sunset'
   | 'ocean'
-  | 'gameboy';
+  | 'gameboy'
+  | 'cyberpunk-hud'
+  | 'amoled-pure';
 
 export type SeasonalThemeId =
   | 'none'

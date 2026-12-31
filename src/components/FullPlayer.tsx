@@ -22,7 +22,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatTime } from '../data/catalog';
 import { downloadLocalSongToPhone, shareLocalSongFile } from '../services/localSongs';
 import type {
@@ -37,7 +37,9 @@ import type {
   SongChangeAnimation,
   VisualizerStyle,
 } from '../types';
+import { useBackLayer } from '../utils/backStack';
 import { getSongChangeAnimationClass } from '../utils/haptics';
+import { useBodyScrollLock } from '../utils/scrollLock';
 import { Artwork } from './Artwork';
 import { AudioVisualizer } from './AudioVisualizer';
 import { DownloadButton, type DownloadState } from './DownloadButton';
@@ -154,10 +156,61 @@ export function FullPlayer({
   const [showQueue, setShowQueue] = useState(false);
   const [showLyrics, setShowLyrics] = useState(false);
   const [showSleepSheet, setShowSleepSheet] = useState(false);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const [isDraggingClose, setIsDraggingClose] = useState(false);
+  const dragStartYRef = useRef<number | null>(null);
+  const dragStartXRef = useRef<number | null>(null);
   const [downloadToast, setDownloadToast] = useState<{
     message: string;
     canShare?: boolean;
   } | null>(null);
+
+  useBodyScrollLock(true);
+  useBackLayer(showLyrics, 'fp-lyrics', () => setShowLyrics(false));
+  useBackLayer(showQueue, 'fp-queue', () => setShowQueue(false));
+  useBackLayer(showSleepSheet, 'fp-sleep', () => setShowSleepSheet(false));
+
+  const shouldIgnoreSwipe = (target: EventTarget | null) => {
+    if (!(target instanceof Element)) return false;
+    return Boolean(
+      target.closest('input, textarea, select, [role="slider"], .eg-scrollable, .eg-slider-touch')
+    );
+  };
+
+  const handlePlayerTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (showLyrics || showQueue || showSleepSheet) return;
+    if (e.touches.length !== 1) return;
+    if (shouldIgnoreSwipe(e.target)) return;
+    dragStartYRef.current = e.touches[0].clientY;
+    dragStartXRef.current = e.touches[0].clientX;
+    setIsDraggingClose(true);
+  };
+
+  const handlePlayerTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (dragStartYRef.current === null || dragStartXRef.current === null) return;
+    if (e.touches.length !== 1) return;
+    const dy = e.touches[0].clientY - dragStartYRef.current;
+    const dx = Math.abs(e.touches[0].clientX - dragStartXRef.current);
+    if (dy > 0 && dy > dx) {
+      setDragOffsetY(Math.min(dy, 260));
+    } else if (dy <= 0) {
+      setDragOffsetY(0);
+    }
+  };
+
+  const handlePlayerTouchEnd = () => {
+    if (dragStartYRef.current === null) return;
+    const finalOffset = dragOffsetY;
+    dragStartYRef.current = null;
+    dragStartXRef.current = null;
+    setIsDraggingClose(false);
+    if (finalOffset > 90) {
+      setDragOffsetY(0);
+      onClose();
+    } else {
+      setDragOffsetY(0);
+    }
+  };
 
   useEffect(() => {
     if (!downloadToast) return;
@@ -230,12 +283,22 @@ export function FullPlayer({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 backdrop-blur-md"
+      className="eg-fullscreen-overlay z-[100] flex items-center justify-center bg-[#060a14]"
       role="dialog"
       aria-modal="true"
       aria-label="Full music player"
     >
-      <div className="animate-sheet-up relative flex h-full w-full max-w-[430px] flex-col overflow-hidden">
+      <div
+        onTouchStart={handlePlayerTouchStart}
+        onTouchMove={handlePlayerTouchMove}
+        onTouchEnd={handlePlayerTouchEnd}
+        onTouchCancel={handlePlayerTouchEnd}
+        style={{
+          transform: dragOffsetY > 0 ? `translate3d(0, ${dragOffsetY}px, 0)` : undefined,
+          transition: isDraggingClose ? 'none' : 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
+        }}
+        className="animate-sheet-up relative flex h-[100dvh] w-full max-w-[430px] flex-col overflow-hidden bg-[#060a14]"
+      >
         {/* Background layer */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           <img
@@ -594,7 +657,7 @@ export function FullPlayer({
                     value={Math.min(currentTime, safeDuration)}
                     onChange={(e) => onSeek(Number(e.target.value))}
                     aria-label="Seek song position"
-                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    className="eg-slider-touch absolute inset-0 h-full w-full cursor-pointer opacity-0"
                   />
                 </div>
               )}
@@ -623,7 +686,7 @@ export function FullPlayer({
                     value={Math.min(currentTime, safeDuration)}
                     onChange={(e) => onSeek(Number(e.target.value))}
                     aria-label="Seek song position"
-                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    className="eg-slider-touch absolute inset-0 h-full w-full cursor-pointer opacity-0"
                   />
                 </div>
               )}
@@ -653,7 +716,7 @@ export function FullPlayer({
                     value={Math.min(currentTime, safeDuration)}
                     onChange={(e) => onSeek(Number(e.target.value))}
                     aria-label="Seek song position"
-                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    className="eg-slider-touch absolute inset-0 h-full w-full cursor-pointer opacity-0"
                   />
                 </div>
               )}
@@ -667,7 +730,7 @@ export function FullPlayer({
                   value={Math.min(currentTime, safeDuration)}
                   onChange={(e) => onSeek(Number(e.target.value))}
                   aria-label="Seek song position"
-                  className="glass-slider w-full"
+                  className="glass-slider eg-slider-touch w-full"
                   style={{
                     background: `linear-gradient(to right, var(--grad-c1, var(--accent-color)) 0%, var(--grad-c2, var(--accent-color)) ${progressPct}%, rgba(255,255,255,0.22) ${progressPct}%)`,
                     height: '6px',
@@ -789,7 +852,7 @@ export function FullPlayer({
                 value={isMuted ? 0 : volume}
                 onChange={(e) => onVolumeChange(Number(e.target.value))}
                 aria-label="Volume"
-                className="glass-slider min-w-0 flex-1"
+                className="glass-slider eg-slider-touch min-w-0 flex-1"
                 style={{
                   background: `linear-gradient(to right, var(--accent-color) ${isMuted ? 0 : volume}%, rgba(255,255,255,0.22) ${isMuted ? 0 : volume}%)`,
                   height: '5px',
@@ -927,7 +990,7 @@ export function FullPlayer({
                 </button>
               </div>
 
-              <div className="no-scrollbar space-y-2 overflow-y-auto">
+              <div className="eg-scrollable no-scrollbar space-y-2">
                 {queue.map((item) => {
                   const active = item.id === song.id;
                   return (

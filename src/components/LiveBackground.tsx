@@ -199,6 +199,34 @@ export function LiveBackground({ settings, currentSong }: LiveBackgroundProps) {
   const isAnimatedGrad =
     !seasonal && (settings.bgMode === 'animated-gradient' || (settings.gradientEnabled && settings.gradientAnimated));
 
+  if (preset.id === 'amoled-pure') {
+    return (
+      <div
+        className="pointer-events-none fixed inset-y-0 left-1/2 w-full max-w-[430px] -translate-x-1/2"
+        style={{ backgroundColor: '#000000' }}
+        aria-hidden="true"
+      />
+    );
+  }
+
+  if (preset.id === 'cyberpunk-hud') {
+    return (
+      <div
+        className="hud-grid-bg pointer-events-none fixed inset-y-0 left-1/2 w-full max-w-[430px] -translate-x-1/2 overflow-hidden"
+        style={{ backgroundColor: '#050A12' }}
+        aria-hidden="true"
+      >
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 12% 0%, rgba(0, 229, 255, 0.08), transparent 45%), radial-gradient(circle at 92% 18%, rgba(255, 46, 99, 0.06), transparent 42%)',
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="pointer-events-none fixed inset-y-0 left-1/2 w-full max-w-[430px] -translate-x-1/2 overflow-hidden">
       <div

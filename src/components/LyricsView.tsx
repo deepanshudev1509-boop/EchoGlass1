@@ -76,7 +76,7 @@ export function LyricsView({
   const resolvedAlign = karaoke ? 'center' : align;
 
   return (
-    <div className="absolute inset-0 z-20 flex flex-col overflow-hidden bg-black/60 backdrop-blur-2xl">
+    <div className="absolute inset-0 z-20 flex flex-col overflow-hidden overscroll-none bg-black/85 backdrop-blur-2xl">
       <div className="flex items-center justify-between gap-3 px-5 pt-[max(18px,env(safe-area-inset-top))] pb-3">
         <div className="min-w-0 flex-1">
           <p className="text-[11px] font-medium text-white/60">
@@ -111,7 +111,7 @@ export function LyricsView({
         </div>
       </div>
 
-      <div className="no-scrollbar flex-1 overflow-y-auto px-6 py-8">
+      <div className="eg-scrollable no-scrollbar flex-1 px-6 py-8">
         {loading ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-white/70">
             <Loader2 className="h-6 w-6 animate-spin" style={{ color: activeColor }} />

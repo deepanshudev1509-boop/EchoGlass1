@@ -22,8 +22,11 @@ import {
   shareLocalSongFile,
 } from '../services/localSongs';
 import type { Playlist, Song } from '../types';
+import { useBackLayer } from '../utils/backStack';
 import { Artwork } from './Artwork';
 import { DownloadButton, type DownloadState } from './DownloadButton';
+import { CyberpunkHudLibrary } from './CyberpunkHudLibrary';
+import { AmoledPureLibrary } from './AmoledPureLibrary';
 
 interface LibraryScreenProps {
   likedSongs: Song[];
@@ -42,6 +45,9 @@ interface LibraryScreenProps {
   onDeleteLocalSong: (songId: string) => Promise<void>;
   getDownloadState?: (songId: string) => DownloadState;
   onDownloadSong?: (song: Song) => void;
+  downloadedSongs?: Song[];
+  isHudTheme?: boolean;
+  isAmoledTheme?: boolean;
 }
 
 export function LibraryScreen({
@@ -61,6 +67,9 @@ export function LibraryScreen({
   onDeleteLocalSong,
   getDownloadState,
   onDownloadSong,
+  downloadedSongs = [],
+  isHudTheme = false,
+  isAmoledTheme = false,
 }: LibraryScreenProps) {
   const [segment, setSegment] = useState<'liked' | 'playlists'>('liked');
   const [openPlaylistId, setOpenPlaylistId] = useState<string | null>(null);
@@ -76,6 +85,9 @@ export function LibraryScreen({
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useBackLayer(Boolean(openPlaylistId), 'lib-playlist', () => setOpenPlaylistId(null));
+  useBackLayer(showCreateForm, 'lib-create', () => setShowCreateForm(false));
 
   const totalLocalBytes = localSongs.reduce((acc, s) => acc + (s.sizeBytes ?? 0), 0);
 
@@ -158,6 +170,54 @@ export function LibraryScreen({
     setNewPlaylistDesc('');
     setShowCreateForm(false);
   };
+
+  if (isAmoledTheme) {
+    return (
+      <AmoledPureLibrary
+        likedSongs={likedSongs}
+        downloadedSongs={downloadedSongs}
+        playlists={playlists}
+        localSongs={localSongs}
+        allKnownSongs={allKnownSongs}
+        currentSong={currentSong}
+        isPlaying={isPlaying}
+        onPlaySong={onPlaySong}
+        onToggleLike={onToggleLike}
+        onCreatePlaylist={onCreatePlaylist}
+        onDeletePlaylist={onDeletePlaylist}
+        onRemoveSongFromPlaylist={onRemoveSongFromPlaylist}
+        onOpenPlaylistPicker={onOpenPlaylistPicker}
+        onImportLocalSongs={onImportLocalSongs}
+        onDeleteLocalSong={onDeleteLocalSong}
+        getDownloadState={getDownloadState}
+        onDownloadSong={onDownloadSong}
+      />
+    );
+  }
+
+  if (isHudTheme) {
+    return (
+      <CyberpunkHudLibrary
+        likedSongs={likedSongs}
+        downloadedSongs={downloadedSongs}
+        playlists={playlists}
+        localSongs={localSongs}
+        allKnownSongs={allKnownSongs}
+        currentSong={currentSong}
+        isPlaying={isPlaying}
+        onPlaySong={onPlaySong}
+        onToggleLike={onToggleLike}
+        onCreatePlaylist={onCreatePlaylist}
+        onDeletePlaylist={onDeletePlaylist}
+        onRemoveSongFromPlaylist={onRemoveSongFromPlaylist}
+        onOpenPlaylistPicker={onOpenPlaylistPicker}
+        onImportLocalSongs={onImportLocalSongs}
+        onDeleteLocalSong={onDeleteLocalSong}
+        getDownloadState={getDownloadState}
+        onDownloadSong={onDownloadSong}
+      />
+    );
+  }
 
   // Playlist detail view
   if (openedPlaylist) {

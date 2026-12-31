@@ -124,21 +124,34 @@ function pickAudioStream(
   return target ?? sorted[0];
 }
 
-function extractQueryParams(req: DownloadRequest): { videoId: string; quality: 'normal' | 'high' } {
+function extractQueryParams(req: DownloadRequest): {
+  videoId: string;
+  quality: 'normal' | 'high';
+  title: string;
+  artist: string;
+} {
   let videoId = '';
   let qualityRaw = '';
+  let title = '';
+  let artist = '';
 
   if (req.query) {
     const v = req.query.videoId;
     const q = req.query.quality;
+    const t = req.query.title;
+    const a = req.query.artist;
     videoId = Array.isArray(v) ? String(v[0] ?? '') : String(v ?? '');
     qualityRaw = Array.isArray(q) ? String(q[0] ?? '') : String(q ?? '');
+    title = Array.isArray(t) ? String(t[0] ?? '') : String(t ?? '');
+    artist = Array.isArray(a) ? String(a[0] ?? '') : String(a ?? '');
   }
-  if (!videoId && req.url) {
+  if ((!videoId || !title) && req.url) {
     try {
       const parsed = new URL(req.url, 'http://localhost');
-      videoId = parsed.searchParams.get('videoId') || '';
-      qualityRaw = parsed.searchParams.get('quality') || '';
+      if (!videoId) videoId = parsed.searchParams.get('videoId') || '';
+      if (!qualityRaw) qualityRaw = parsed.searchParams.get('quality') || '';
+      if (!title) title = parsed.searchParams.get('title') || '';
+      if (!artist) artist = parsed.searchParams.get('artist') || '';
     } catch {
       // ignore
     }
@@ -146,7 +159,129 @@ function extractQueryParams(req: DownloadRequest): { videoId: string; quality: '
   return {
     videoId: videoId.trim(),
     quality: qualityRaw === 'high' ? 'high' : 'normal',
+    title: title.trim(),
+    artist: artist.trim(),
   };
+}
+
+function cleanTrackQuery(raw: string): string {
+  return raw
+    .replace(/\(.*?(official|video|audio|lyrics|lyric|mv|hd|4k|full song|feat\.?|ft\.?).*?\)/gi, ' ')
+    .replace(/\[.*?\]/g, ' ')
+    .replace(/\|.*/g, ' ')
+    .replace(/\b(official|video|audio|lyrics|lyric|full song|music video|hd|4k|mp3)\b/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function tokenizeWords(raw: string): string[] {
+  return cleanTrackQuery(raw)
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+}
+
+async function resolveFromSaavn(
+  title: string,
+  artist: string,
+  quality: 'normal' | 'high'
+): Promise<ResolvedStream | null> {
+  const cleanTitle = cleanTrackQuery(title);
+  const cleanArtist = cleanTrackQuery(artist).split(/[,&]/)[0]?.trim() || '';
+  if (!cleanTitle) return null;
+
+  const queries = [
+    `${cleanTitle} ${cleanArtist}`.trim(),
+    cleanTitle,
+  ].filter((q, idx, arr) => q.length >= 2 && arr.indexOf(q) === idx);
+
+  const titleWords = tokenizeWords(cleanTitle);
+  const artistWords = tokenizeWords(cleanArtist);
+
+  for (const query of queries) {
+    try {
+      const res = await fetch(
+        `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&limit=6`,
+        {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(7000),
+        }
+      );
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        success?: boolean;
+        data?: {
+          results?: Array<{
+            name?: string;
+            artists?: { primary?: Array<{ name?: string }> };
+            downloadUrl?: Array<{ quality?: string; url?: string }>;
+          }>;
+        };
+      };
+      const results = data?.data?.results || [];
+      let bestScore = -1;
+      let bestUrl = '';
+
+      for (const item of results) {
+        const candTitle = String(item.name || '').replace(/&amp;/gi, '&').toLowerCase();
+        const candArtists = (item.artists?.primary || [])
+          .map((a) => String(a.name || ''))
+          .join(' ')
+          .toLowerCase();
+        const urls = item.downloadUrl || [];
+        if (urls.length === 0) continue;
+
+        let titleMatches = 0;
+        for (const w of titleWords) {
+          if (candTitle.includes(w)) titleMatches++;
+        }
+        let artistMatches = 0;
+        for (const w of artistWords) {
+          if (candArtists.includes(w)) artistMatches++;
+        }
+        if (titleWords.length > 0 && titleMatches === 0) continue;
+        const score =
+          (titleMatches / Math.max(titleWords.length, 1)) * 10 +
+          (artistWords.length > 0 ? (artistMatches / artistWords.length) * 6 : 0) +
+          (candTitle === cleanTitle.toLowerCase() ? 3 : 0);
+
+        if (score > bestScore && score >= 5) {
+          const desired = quality === 'high' ? ['320kbps', '160kbps', '96kbps'] : ['160kbps', '96kbps', '320kbps'];
+          let pickedUrl = '';
+          for (const d of desired) {
+            const found = urls.find((u) => u.quality === d && u.url && isSafeExternalHttpsUrl(u.url));
+            if (found?.url) {
+              pickedUrl = found.url;
+              break;
+            }
+          }
+          if (!pickedUrl) {
+            const last = urls[urls.length - 1];
+            if (last?.url && isSafeExternalHttpsUrl(last.url)) pickedUrl = last.url;
+          }
+          if (pickedUrl) {
+            bestScore = score;
+            bestUrl = pickedUrl;
+          }
+        }
+      }
+
+      if (bestUrl) {
+        return {
+          url: bestUrl,
+          mimeType: 'audio/mp4',
+          contentLength: 0,
+          userAgent: 'Mozilla/5.0',
+          useRangeChunks: true,
+        };
+      }
+    } catch {
+      // Try next query
+    }
+  }
+  return null;
 }
 
 async function resolveFromCustomProxy(
@@ -457,7 +592,7 @@ export default async function handler(req: DownloadRequest, res: DownloadRespons
     return;
   }
 
-  const { videoId, quality } = extractQueryParams(req);
+  const { videoId, quality, title, artist } = extractQueryParams(req);
   if (!VIDEO_ID_PATTERN.test(videoId)) {
     res.status(400).json({ error: 'Invalid videoId.', code: 'INVALID_ID' });
     return;
@@ -474,7 +609,12 @@ export default async function handler(req: DownloadRequest, res: DownloadRespons
     botBlocked = direct.botBlocked;
   }
 
-  // 3. Public Piped fallback
+  // 3. Public Saavn AAC audio fallback (bypasses datacenter YouTube bot blocks)
+  if (!resolved && title) {
+    resolved = await resolveFromSaavn(title, artist, quality);
+  }
+
+  // 4. Public Piped fallback
   if (!resolved) {
     resolved = await resolveFromPiped(videoId, quality);
   }
